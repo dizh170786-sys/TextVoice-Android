@@ -22,7 +22,6 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
         const val ACTION_PREV = "textvoice.PREV"
         const val ACTION_SLOWER = "textvoice.SLOWER"
         const val ACTION_FASTER = "textvoice.FASTER"
-        const val ACTION_NEXT_VOICE = "textvoice.NEXT_VOICE"
         const val EXTRA_PAGES = "pages_json"
         const val EXTRA_PAGE_INDEX = "page_index"
         const val EXTRA_SPEED = "speed"
@@ -121,7 +120,6 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
             ACTION_PREV -> switchPage(-1)
             ACTION_SLOWER -> changeSpeed(-0.1f)
             ACTION_FASTER -> changeSpeed(0.1f)
-            ACTION_NEXT_VOICE -> selectNextVoice()
         }
         updatePlaybackState()
         updateNotification()
@@ -237,13 +235,12 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
             .setSubText("Голос: ${voiceLabel()} • скорость: %.1f×".format(speechRate))
             .setCategory(Notification.CATEGORY_TRANSPORT).setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
-            .addAction(Notification.Action.Builder(android.R.drawable.ic_media_previous, "Пред. страница", pendingAction(ACTION_PREV, 11)).build())
+            .addAction(Notification.Action.Builder(android.R.drawable.ic_media_previous, "Пред. глава", pendingAction(ACTION_PREV, 11)).build())
             .addAction(Notification.Action.Builder(android.R.drawable.ic_media_rew, "Медленнее", pendingAction(ACTION_SLOWER, 15)).build())
             .addAction(Notification.Action.Builder(android.R.drawable.ic_media_ff, "Быстрее", pendingAction(ACTION_FASTER, 16)).build())
-            .addAction(Notification.Action.Builder(android.R.drawable.ic_btn_speak_now, "След. голос", pendingAction(ACTION_NEXT_VOICE, 17)).build())
             .addAction(Notification.Action.Builder(if (paused) android.R.drawable.ic_media_play else android.R.drawable.ic_media_pause,
                 if (paused) "Пуск" else "Пауза", pendingAction(if (paused) ACTION_PLAY else ACTION_PAUSE, 12)).build())
-            .addAction(Notification.Action.Builder(android.R.drawable.ic_media_next, "След. страница", pendingAction(ACTION_NEXT, 13)).build())
+            .addAction(Notification.Action.Builder(android.R.drawable.ic_media_next, "След. глава", pendingAction(ACTION_NEXT, 13)).build())
             .addAction(Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel, "Стоп", pendingAction(ACTION_STOP, 14)).build())
         session?.sessionToken?.let { builder.setStyle(Notification.MediaStyle().setMediaSession(it).setShowActionsInCompactView(0, 1, 2)) }
         return builder.build()
