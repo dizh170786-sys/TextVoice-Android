@@ -6,6 +6,7 @@ import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.media.MediaMetadata
@@ -43,10 +44,15 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
     private var currentVoiceName: String? = null
     private var paused = true
     private var session: MediaSession? = null
+    private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
+        val powerManager = getSystemService(POWER_SERVICE) as PowerManager
+        wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "TextVoice:Reading").apply {
+            setReferenceCounted(false)
+        }
         val saved = getSharedPreferences(PREFS, MODE_PRIVATE)
         pages = try { JSONArray(saved.getString("pages", "[]")) } catch (_: Exception) { JSONArray() }
         pageIndex = saved.getInt("page", 0).coerceIn(0, (pages.length() - 1).coerceAtLeast(0))
@@ -70,14 +76,14 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
         engine?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {}
             override fun onError(utteranceId: String?) {
-                runOnMain { paused = true; saveState(); updateNotification("Ошибка озвучивания") }
+                runOnMain { paused = true; releaseReadingWakeLock(); saveState(); updateNotification("Ошибка озвучивания") }
             }
             override fun onDone(utteranceId: String?) {
                 if (utteranceId?.startsWith("tv_line_") == true) runOnMain {
                     if (!paused && lineIndex < lines.lastIndex) {
                         lineIndex++; saveState(); speakLine()
                     } else if (!paused) {
-                        paused = true; saveState(); updateNotification("Страница дочитана")
+                        paused = true; releaseReadingWakeLock(); saveState(); updateNotification("Страница дочитана")
                     }
                 }
             }
@@ -92,11 +98,12 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
             loadCurrentPage()
             speechRate = intent.getFloatExtra(EXTRA_SPEED, 1f).coerceIn(0.5f, 2.5f)
             languageTag = intent.getStringExtra(EXTRA_LANG) ?: "ru-RU"
-            paused = false; saveState()
+            paused = false; acquireReadingWakeLock(); saveState()
         } else if (intent != null) handleAction(intent.action)
 
         startForeground(NOTIFICATION_ID, buildNotification("Подготовка озвучивания…"))
         updatePlaybackState()
+        if (!paused && lines.isNotEmpty()) acquireReadingWakeLock() else releaseReadingWakeLock()
         if (ready && !paused && lines.isNotEmpty()) speakLine()
         return START_STICKY
     }
@@ -109,10 +116,10 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
 
     private fun handleAction(action: String?) {
         when (action) {
-            ACTION_PLAY -> { paused = false; saveState(); if (ready) speakLine() }
-            ACTION_PAUSE -> { paused = true; engine?.stop(); saveState() }
+            ACTION_PLAY -> { paused = false; acquireReadingWakeLock(); saveState(); if (ready) speakLine() }
+            ACTION_PAUSE -> { paused = true; engine?.stop(); releaseReadingWakeLock(); saveState() }
             ACTION_STOP -> {
-                paused = true; engine?.stop()
+                paused = true; engine?.stop(); releaseReadingWakeLock()
                 saveState()
                 stopForeground(true); stopSelf(); return
             }
@@ -146,7 +153,7 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
         if (next !in 0 until pages.length()) { updateNotification("Начало или конец библиотеки"); return }
         engine?.stop()
         pageIndex = next; lineIndex = 0; loadCurrentPage()
-        paused = false; saveState()
+        paused = false; acquireReadingWakeLock(); saveState()
         if (ready) speakLine()
     }
 
@@ -167,7 +174,7 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
                 currentVoiceName = engine?.voice?.name
             }
             saveState()
-            if (!paused && lines.isNotEmpty()) speakLine() else updateNotification()
+            if (!paused && lines.isNotEmpty()) { acquireReadingWakeLock(); speakLine() } else { releaseReadingWakeLock(); updateNotification() }
         } else updateNotification("Не удалось запустить системный TTS")
     }
 
@@ -199,7 +206,8 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun speakLine() {
-        if (!ready || paused || lines.isEmpty()) return
+        if (!ready || paused || lines.isEmpty()) { if (paused || lines.isEmpty()) releaseReadingWakeLock(); return }
+        acquireReadingWakeLock()
         if (lineIndex !in lines.indices) { paused = true; saveState(); updateNotification("Страница дочитана"); return }
         val selectedVoice = availableVoices.firstOrNull { it.name == currentVoiceName }
         val languageResult = if (selectedVoice != null) { engine?.setVoice(selectedVoice); TextToSpeech.LANG_AVAILABLE } else engine?.setLanguage(Locale.forLanguageTag(languageTag))
@@ -218,6 +226,20 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
             .putString("pages", pages.toString()).putInt("page", pageIndex).putInt("line", lineIndex)
             .putFloat("speed", speechRate).putString("language", languageTag).putString("voice_name", currentVoiceName).putBoolean("paused", paused).apply()
         getSharedPreferences("novel_library", MODE_PRIVATE).edit().putInt("lastPage", pageIndex).apply()
+    }
+
+    private fun acquireReadingWakeLock() {
+        try {
+            val lock = wakeLock ?: return
+            if (!lock.isHeld) lock.acquire()
+        } catch (_: Exception) { }
+    }
+
+    private fun releaseReadingWakeLock() {
+        try {
+            val lock = wakeLock
+            if (lock != null && lock.isHeld) lock.release()
+        } catch (_: Exception) { }
     }
 
     private fun runOnMain(action: () -> Unit) { android.os.Handler(mainLooper).post(action) }
@@ -271,6 +293,7 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
+        releaseReadingWakeLock()
         engine?.stop(); engine?.shutdown(); session?.isActive = false; session?.release()
         super.onDestroy()
     }
