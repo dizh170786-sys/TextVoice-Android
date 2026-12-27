@@ -4,10 +4,8 @@ import android.app.Activity
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import android.view.Gravity
 import android.widget.*
 
@@ -34,7 +32,7 @@ class MainActivity : Activity() {
             setTextColor(0xFF102A43.toInt()); setPadding(0, 4, 0, 2)
         }, LinearLayout.LayoutParams(-1, -2))
         root.addView(TextView(this).apply {
-            text = "Читай скопированный текст вслух"; textSize = 13f
+            text = "Озвучивание с управлением в шторке уведомлений"; textSize = 13f
             gravity = Gravity.CENTER; setTextColor(0xFF52606D.toInt()); setPadding(0, 0, 0, 12)
         })
         editor = EditText(this).apply {
@@ -66,9 +64,9 @@ class MainActivity : Activity() {
             })
         }
         root.addView(speed)
-        root.addView(button("Запустить плавающую панель") { launchReader() }, LinearLayout.LayoutParams(-1, -2))
+        root.addView(button("Начать чтение") { launchReader() }, LinearLayout.LayoutParams(-1, -2))
         root.addView(TextView(this).apply {
-            text = "Панель можно перетаскивать за заголовок. Для работы поверх других приложений потребуется разрешение."
+            text = "После запуска откройте шторку уведомлений: там будут кнопки назад, пауза/пуск, вперёд и стоп. Разрешение «Поверх других окон» больше не требуется."
             textSize = 12f; setTextColor(0xFF52606D.toInt()); setPadding(2, 8, 2, 0)
         })
         setContentView(root)
@@ -100,11 +98,6 @@ class MainActivity : Activity() {
         if (text.isEmpty()) {
             Toast.makeText(this, "Сначала добавьте текст", Toast.LENGTH_SHORT).show(); return
         }
-        if (!Settings.canDrawOverlays(this)) {
-            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-            Toast.makeText(this, "Разрешите показ поверх других окон, затем нажмите запуск ещё раз", Toast.LENGTH_LONG).show()
-            return
-        }
         val tags = listOf("ru-RU", "uk-UA", "en-US")
         val service = Intent(this, TtsService::class.java).apply {
             action = TtsService.ACTION_START
@@ -113,5 +106,6 @@ class MainActivity : Activity() {
             putExtra(TtsService.EXTRA_LANG, tags[language.selectedItemPosition.coerceIn(0, 2)])
         }
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(service) else startService(service)
+        Toast.makeText(this, "Управление находится в шторке уведомлений", Toast.LENGTH_LONG).show()
     }
 }
