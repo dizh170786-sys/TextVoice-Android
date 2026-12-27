@@ -20,6 +20,8 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
         const val ACTION_STOP = "textvoice.STOP"
         const val ACTION_NEXT = "textvoice.NEXT"
         const val ACTION_PREV = "textvoice.PREV"
+        const val ACTION_SLOWER = "textvoice.SLOWER"
+        const val ACTION_FASTER = "textvoice.FASTER"
         const val EXTRA_PAGES = "pages_json"
         const val EXTRA_PAGE_INDEX = "page_index"
         const val EXTRA_SPEED = "speed"
@@ -113,9 +115,27 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
             }
             ACTION_NEXT -> switchPage(1)
             ACTION_PREV -> switchPage(-1)
+            ACTION_SLOWER -> changeSpeed(-0.1f)
+            ACTION_FASTER -> changeSpeed(0.1f)
         }
         updatePlaybackState()
         updateNotification()
+    }
+
+    private fun changeSpeed(delta: Float) {
+        val updated = (speechRate + delta).coerceIn(0.5f, 2.5f)
+        if (updated == speechRate) {
+            updateNotification(if (delta > 0) "Максимальная скорость" else "Минимальная скорость")
+            return
+        }
+        speechRate = (updated * 10f).toInt() / 10f
+        saveState()
+        if (!paused && ready) {
+            engine?.stop()
+            speakLine()
+        } else {
+            updateNotification()
+        }
     }
 
     private fun switchPage(delta: Int) {
@@ -165,11 +185,13 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
     private fun buildNotification(message: String? = null): Notification {
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL_ID) else Notification.Builder(this)
         builder.setSmallIcon(android.R.drawable.ic_media_play).setContentTitle("TextVoice — страница ${pageIndex + 1}/${pages.length()}")
-            .setContentText(message ?: if (paused) "Пауза" else "Озвучивание страницы")
-            .setSubText("Кнопки переключают страницы библиотеки")
+            .setContentText(message ?: (if (paused) "Пауза" else "Озвучивание страницы") + " • %.1f×".format(speechRate))
+            .setSubText("Скорость: %.1f× • шаг 0.1×".format(speechRate))
             .setCategory(Notification.CATEGORY_TRANSPORT).setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
             .addAction(Notification.Action.Builder(android.R.drawable.ic_media_previous, "Пред. страница", pendingAction(ACTION_PREV, 11)).build())
+            .addAction(Notification.Action.Builder(android.R.drawable.ic_media_rew, "Медленнее", pendingAction(ACTION_SLOWER, 15)).build())
+            .addAction(Notification.Action.Builder(android.R.drawable.ic_media_ff, "Быстрее", pendingAction(ACTION_FASTER, 16)).build())
             .addAction(Notification.Action.Builder(if (paused) android.R.drawable.ic_media_play else android.R.drawable.ic_media_pause,
                 if (paused) "Пуск" else "Пауза", pendingAction(if (paused) ACTION_PLAY else ACTION_PAUSE, 12)).build())
             .addAction(Notification.Action.Builder(android.R.drawable.ic_media_next, "След. страница", pendingAction(ACTION_NEXT, 13)).build())
