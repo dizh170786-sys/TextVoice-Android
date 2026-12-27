@@ -25,7 +25,6 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         buildScreen()
-        acceptSelectedText(intent)
         refreshPages()
         if (!prefs.getBoolean("setup_complete", false)) {
             editor.postDelayed({ startSetupWizard() }, 350)
@@ -35,7 +34,6 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         setIntent(intent)
-        acceptSelectedText(intent)
         refreshPages()
     }
 
@@ -141,7 +139,7 @@ class MainActivity : Activity() {
     private fun showImportStep() {
         AlertDialog.Builder(this)
             .setTitle("Шаг 4 из 5 — добавление глав из браузера")
-            .setMessage("Открой главу ранобэ в браузере, выдели текст долгим нажатием и найди в меню выделения пункт TextVoice или «Обработать текст». Выбор этого пункта сохранит выделенный фрагмент как новую главу.\n\nВажно: Android показывает такую команду не во всех браузерах. Выделяй всю главу целиком. Если пункта TextVoice нет, этот браузер не поддерживает ACTION_PROCESS_TEXT.")
+            .setMessage("Открой главу ранобэ в браузере, выдели текст долгим нажатием и найди в меню выделения пункт TextVoice или «Обработать текст». Выбор этого пункта сохранит выделенный фрагмент в библиотеку в фоне — окно приложения открывать не потребуется.\n\nВажно: Android показывает такую команду не во всех браузерах. Выделяй всю главу целиком. Если пункта TextVoice нет, этот браузер не поддерживает ACTION_PROCESS_TEXT.")
             .setPositiveButton("Далее") { _, _ -> showMiuiStep() }
             .show()
     }
@@ -160,7 +158,7 @@ class MainActivity : Activity() {
         prefs.edit().putBoolean("setup_complete", true).apply()
         AlertDialog.Builder(this)
             .setTitle("Настройка завершена")
-            .setMessage("Теперь проверь добавление выделенной главы из браузера, затем нажми «Читать выбранную главу». Управление воспроизведением, скоростью и голосом находится в шторке уведомлений. Повторно открыть эту настройку можно кнопкой вверху.")
+            .setMessage("Теперь проверь добавление выделенной главы из браузера: она сохранится в фоне. Для выбора и чтения глав открой TextVoice. Управление воспроизведением и скоростью находится в шторке уведомлений. Повторно открыть эту настройку можно кнопкой вверху.")
             .setPositiveButton("Понятно", null)
             .show()
     }
@@ -209,14 +207,6 @@ class MainActivity : Activity() {
     }
 
     private fun saveEditorPage() = savePage(editor.text.toString())
-
-    private fun acceptSelectedText(source: Intent?) {
-        if (source?.action == Intent.ACTION_PROCESS_TEXT) {
-            val selected = source.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
-            if (!selected.isNullOrBlank()) savePage(selected)
-            else Toast.makeText(this, "Браузер не передал выделенный текст", Toast.LENGTH_LONG).show()
-        }
-    }
 
     private fun refreshPages() {
         if (!::pagesBox.isInitialized) return
