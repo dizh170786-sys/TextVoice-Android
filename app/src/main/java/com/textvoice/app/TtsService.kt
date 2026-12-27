@@ -22,6 +22,7 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
         const val ACTION_PREV = "textvoice.PREV"
         const val ACTION_SLOWER = "textvoice.SLOWER"
         const val ACTION_FASTER = "textvoice.FASTER"
+        const val ACTION_NEXT_VOICE = "textvoice.NEXT_VOICE"
         const val EXTRA_PAGES = "pages_json"
         const val EXTRA_PAGE_INDEX = "page_index"
         const val EXTRA_SPEED = "speed"
@@ -39,6 +40,8 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
     private var lineIndex = 0
     private var speechRate = 1f
     private var languageTag = "ru-RU"
+    private var availableVoices: List<android.speech.tts.Voice> = emptyList()
+    private var currentVoiceName: String? = null
     private var paused = true
     private var session: MediaSession? = null
 
@@ -52,6 +55,7 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
         loadCurrentPage()
         speechRate = saved.getFloat("speed", 1f).coerceIn(0.5f, 2.5f)
         languageTag = saved.getString("language", "ru-RU") ?: "ru-RU"
+        currentVoiceName = saved.getString("voice_name", null)
         paused = saved.getBoolean("paused", true)
         session = MediaSession(this, "TextVoice").apply {
             setCallback(object : MediaSession.Callback() {
@@ -117,6 +121,7 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
             ACTION_PREV -> switchPage(-1)
             ACTION_SLOWER -> changeSpeed(-0.1f)
             ACTION_FASTER -> changeSpeed(0.1f)
+            ACTION_NEXT_VOICE -> selectNextVoice()
         }
         updatePlaybackState()
         updateNotification()
@@ -149,14 +154,57 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
 
     override fun onInit(result: Int) {
         ready = result == TextToSpeech.SUCCESS
-        if (ready && !paused && lines.isNotEmpty()) speakLine()
-        else if (!ready) updateNotification("Не удалось запустить системный TTS")
+        if (ready) {
+            availableVoices = try {
+                engine?.voices.orEmpty()
+                    .filterNot { it.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) == true }
+                    .sortedWith(compareBy<android.speech.tts.Voice>({ it.locale.displayName }, { it.name }))
+            } catch (_: Exception) { emptyList() }
+            val restored = availableVoices.firstOrNull { it.name == currentVoiceName }
+            if (restored != null) {
+                engine?.setVoice(restored)
+                languageTag = restored.locale.toLanguageTag()
+            } else {
+                engine?.setLanguage(Locale.forLanguageTag(languageTag))
+                currentVoiceName = engine?.voice?.name
+            }
+            saveState()
+            if (!paused && lines.isNotEmpty()) speakLine() else updateNotification()
+        } else updateNotification("Не удалось запустить системный TTS")
+    }
+
+    private fun selectNextVoice() {
+        if (!ready || availableVoices.isEmpty()) {
+            updateNotification("Список голосов пока недоступен")
+            return
+        }
+        val currentIndex = availableVoices.indexOfFirst { it.name == currentVoiceName }
+        val nextIndex = if (currentIndex < 0) 0 else (currentIndex + 1) % availableVoices.size
+        val voice = availableVoices[nextIndex]
+        val result = engine?.setVoice(voice) ?: TextToSpeech.ERROR
+        if (result == TextToSpeech.ERROR) {
+            updateNotification("Не удалось переключить голос")
+            return
+        }
+        currentVoiceName = voice.name
+        languageTag = voice.locale.toLanguageTag()
+        saveState()
+        if (!paused) {
+            engine?.stop()
+            speakLine()
+        } else updateNotification()
+    }
+
+    private fun voiceLabel(): String {
+        val voice = availableVoices.firstOrNull { it.name == currentVoiceName }
+        return voice?.let { "${it.locale.displayName} — ${it.name}" } ?: "Системный"
     }
 
     private fun speakLine() {
         if (!ready || paused || lines.isEmpty()) return
         if (lineIndex !in lines.indices) { paused = true; saveState(); updateNotification("Страница дочитана"); return }
-        val languageResult = engine?.setLanguage(Locale.forLanguageTag(languageTag))
+        val selectedVoice = availableVoices.firstOrNull { it.name == currentVoiceName }
+        val languageResult = if (selectedVoice != null) { engine?.setVoice(selectedVoice); TextToSpeech.LANG_AVAILABLE } else engine?.setLanguage(Locale.forLanguageTag(languageTag))
         engine?.setSpeechRate(speechRate)
         if (languageResult == TextToSpeech.LANG_MISSING_DATA || languageResult == TextToSpeech.LANG_NOT_SUPPORTED) {
             paused = true; saveState(); updateNotification("Не установлен голос: $languageTag")
@@ -170,7 +218,7 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
     private fun saveState() {
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
             .putString("pages", pages.toString()).putInt("page", pageIndex).putInt("line", lineIndex)
-            .putFloat("speed", speechRate).putString("language", languageTag).putBoolean("paused", paused).apply()
+            .putFloat("speed", speechRate).putString("language", languageTag).putString("voice_name", currentVoiceName).putBoolean("paused", paused).apply()
         getSharedPreferences("novel_library", MODE_PRIVATE).edit().putInt("lastPage", pageIndex).apply()
     }
 
@@ -186,12 +234,13 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL_ID) else Notification.Builder(this)
         builder.setSmallIcon(android.R.drawable.ic_media_play).setContentTitle("TextVoice — страница ${pageIndex + 1}/${pages.length()}")
             .setContentText(message ?: (if (paused) "Пауза" else "Озвучивание страницы") + " • %.1f×".format(speechRate))
-            .setSubText("Скорость: %.1f× • шаг 0.1×".format(speechRate))
+            .setSubText("Голос: ${voiceLabel()} • скорость: %.1f×".format(speechRate))
             .setCategory(Notification.CATEGORY_TRANSPORT).setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
             .addAction(Notification.Action.Builder(android.R.drawable.ic_media_previous, "Пред. страница", pendingAction(ACTION_PREV, 11)).build())
             .addAction(Notification.Action.Builder(android.R.drawable.ic_media_rew, "Медленнее", pendingAction(ACTION_SLOWER, 15)).build())
             .addAction(Notification.Action.Builder(android.R.drawable.ic_media_ff, "Быстрее", pendingAction(ACTION_FASTER, 16)).build())
+            .addAction(Notification.Action.Builder(android.R.drawable.ic_btn_speak_now, "След. голос", pendingAction(ACTION_NEXT_VOICE, 17)).build())
             .addAction(Notification.Action.Builder(if (paused) android.R.drawable.ic_media_play else android.R.drawable.ic_media_pause,
                 if (paused) "Пуск" else "Пауза", pendingAction(if (paused) ACTION_PLAY else ACTION_PAUSE, 12)).build())
             .addAction(Notification.Action.Builder(android.R.drawable.ic_media_next, "След. страница", pendingAction(ACTION_NEXT, 13)).build())
