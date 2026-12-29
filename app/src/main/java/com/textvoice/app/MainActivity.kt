@@ -94,10 +94,16 @@ class MainActivity : Activity() {
             setPadding(10, 6, 10, 6)
             setBackgroundColor(0xFFF2F5F7.toInt())
         }
-        root.addView(TextView(this).apply {
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(TextView(this).apply {
             text = "TextVoice"; textSize = 22f; gravity = Gravity.CENTER
             setTextColor(0xFF102A43.toInt())
-        }, LinearLayout.LayoutParams(-1, 30))
+        }, LinearLayout.LayoutParams(0, 34, 1f))
+        header.addView(smallButton("⚙") { showSettingsMenu() }, LinearLayout.LayoutParams(42, 34))
+        root.addView(header, LinearLayout.LayoutParams(-1, 34))
         editor = EditText(this).apply {
             hint = "Текст главы. Выдели текст в браузере и отправь в TextVoice или вставь сюда."
             gravity = Gravity.TOP or Gravity.START
@@ -165,15 +171,54 @@ class MainActivity : Activity() {
         actions.addView(smallButton("С начала") { launchReader() }, LinearLayout.LayoutParams(0, 38, 1f))
         actions.addView(smallButton("Продолжить") { continueReading() }, LinearLayout.LayoutParams(0, 38, 1f))
         bottom.addView(actions)
-        val tools = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        tools.addView(smallButton("Настройка") { startSetupWizard() }, LinearLayout.LayoutParams(0, 32, 1f))
-        tools.addView(smallButton("Очистить текст") { editor.setText("") }, LinearLayout.LayoutParams(0, 32, 1f))
-        bottom.addView(tools)
         root.addView(bottom, LinearLayout.LayoutParams(-1, -2))
         setContentView(root)
+    }
+
+    private fun showSettingsMenu() {
+        val options = arrayOf(
+            "Первичная настройка TextVoice",
+            "Как добавлять главы из браузера",
+            "Разрешения для фонового чтения",
+            "Настройки системного голоса",
+            "Очистить поле текста"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Настройки")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> startSetupWizard()
+                    1 -> showImportHelp()
+                    2 -> showBackgroundHelp()
+                    3 -> openTtsSettings()
+                    4 -> AlertDialog.Builder(this)
+                        .setMessage("Очистить текст в редакторе? Сохранённые главы в библиотеке не будут удалены.")
+                        .setNegativeButton("Отмена", null)
+                        .setPositiveButton("Очистить") { _, _ -> editor.setText("") }
+                        .show()
+                }
+            }
+            .setNegativeButton("Закрыть", null)
+            .show()
+    }
+
+    private fun showImportHelp() {
+        AlertDialog.Builder(this)
+            .setTitle("Добавление глав")
+            .setMessage("Открой главу в браузере, выдели текст долгим нажатием и выбери TextVoice или «Обработать текст». Выделенный фрагмент сохранится в библиотеку.
+
+Если команды TextVoice нет, попробуй другой браузер, поддерживающий Android ACTION_PROCESS_TEXT.")
+            .setPositiveButton("Понятно", null)
+            .show()
+    }
+
+    private fun showBackgroundHelp() {
+        AlertDialog.Builder(this)
+            .setTitle("Фоновое чтение")
+            .setMessage("На MIUI разреши для TextVoice автозапуск и установи для батареи режим «Нет ограничений». Это уменьшает вероятность остановки чтения в фоне, но может увеличить расход батареи. Настройки можно вернуть обратно в любой момент в настройках приложения и батареи.")
+            .setPositiveButton("Открыть настройки приложения") { _, _ -> openAppSettings() }
+            .setNegativeButton("Закрыть", null)
+            .show()
     }
 
     private fun startSetupWizard() {
