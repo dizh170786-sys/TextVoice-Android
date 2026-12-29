@@ -25,6 +25,7 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
         const val ACTION_FASTER = "textvoice.FASTER"
         const val EXTRA_PAGES = "pages_json"
         const val EXTRA_PAGE_INDEX = "page_index"
+        const val EXTRA_RESUME = "resume_position"
         const val EXTRA_SPEED = "speed"
         const val EXTRA_LANG = "language"
         private const val CHANNEL_ID = "textvoice_reader"
@@ -92,9 +93,14 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_START) {
+            engine?.stop()
             pages = try { JSONArray(intent.getStringExtra(EXTRA_PAGES) ?: "[]") } catch (_: Exception) { JSONArray() }
-            pageIndex = intent.getIntExtra(EXTRA_PAGE_INDEX, 0).coerceIn(0, (pages.length() - 1).coerceAtLeast(0))
-            lineIndex = 0
+            val resume = intent.getBooleanExtra(EXTRA_RESUME, false)
+            val saved = getSharedPreferences(PREFS, MODE_PRIVATE)
+            pageIndex = if (resume) saved.getInt("page", intent.getIntExtra(EXTRA_PAGE_INDEX, 0))
+                else intent.getIntExtra(EXTRA_PAGE_INDEX, 0)
+            pageIndex = pageIndex.coerceIn(0, (pages.length() - 1).coerceAtLeast(0))
+            lineIndex = if (resume) saved.getInt("line", 0) else 0
             loadCurrentPage()
             speechRate = intent.getFloatExtra(EXTRA_SPEED, 1f).coerceIn(0.5f, 2.5f)
             languageTag = intent.getStringExtra(EXTRA_LANG) ?: "ru-RU"
