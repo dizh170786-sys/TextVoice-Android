@@ -20,6 +20,13 @@ class MainActivity : Activity() {
     private lateinit var language: Spinner
     private lateinit var pagesBox: LinearLayout
     private var selectedPage = 0
+    private val uiHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val readingUiTicker = object : Runnable {
+        override fun run() {
+            updateLiveReadingUi()
+            uiHandler.postDelayed(this, 400L)
+        }
+    }
     private val prefs by lazy { getSharedPreferences("novel_library", MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -29,6 +36,50 @@ class MainActivity : Activity() {
         if (!prefs.getBoolean("setup_complete", false)) {
             editor.postDelayed({ startSetupWizard() }, 350)
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        uiHandler.removeCallbacks(readingUiTicker)
+        uiHandler.post(readingUiTicker)
+    }
+
+    override fun onPause() {
+        uiHandler.removeCallbacks(readingUiTicker)
+        super.onPause()
+    }
+
+    private fun updateLiveReadingUi() {
+        if (!::editor.isInitialized) return
+        val state = getSharedPreferences("reader_state", MODE_PRIVATE)
+        if (state.getBoolean("paused", true)) return
+        val arr = pages()
+        if (arr.length() == 0) return
+        val page = state.getInt("page", 0).coerceIn(0, arr.length() - 1)
+        if (page != selectedPage || editor.text.toString() != arr.optJSONObject(page)?.optString("text").orEmpty()) {
+            selectedPage = page
+            editor.setText(arr.optJSONObject(page)?.optString("text").orEmpty())
+            editor.setSelection(0)
+            refreshPages()
+        }
+        val start = state.getInt("current_sentence_start", -1)
+        val end = state.getInt("current_sentence_end", -1)
+        if (start >= 0 && end > start && end <= editor.text.length) {
+            if (editor.selectionStart != start || editor.selectionEnd != end) {
+                editor.setSelection(start, end)
+                editor.post {
+                    val layout = editor.layout ?: return@post
+                    val line = layout.getLineForOffset(start)
+                    val top = layout.getLineTop((line - 1).coerceAtLeast(0))
+                    editor.scrollTo(0, top)
+                }
+            }
+        }
+        val currentSpeed = state.getFloat("speed", 1f)
+        val progress = ((currentSpeed - 0.5f) * 10f).toInt().coerceIn(0, 20)
+        if (!speed.isPressed && speed.progress != progress) speed.progress = progress
+        val label = "%.1f×".format(currentSpeed)
+        if (speedLabel.text.toString() != label) speedLabel.text = label
     }
 
     override fun onNewIntent(intent: Intent?) {
@@ -88,7 +139,18 @@ class MainActivity : Activity() {
             setPadding(4, 0, 4, 0)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
-                    speedLabel.text = "%.1f×".format(0.5f + value * 0.1f)
+                    val rate = 0.5f + value * 0.1f
+                    speedLabel.text = "%.1f×".format(rate)
+                    if (fromUser) {
+                        val state = getSharedPreferences("reader_state", MODE_PRIVATE)
+                        if (!state.getBoolean("paused", true)) {
+                            val update = Intent(this@MainActivity, TtsService::class.java).apply {
+                                action = TtsService.ACTION_SET_SPEED
+                                putExtra(TtsService.EXTRA_SPEED, rate)
+                            }
+                            startService(update)
+                        }
+                    }
                 }
                 override fun onStartTrackingTouch(bar: SeekBar?) {}
                 override fun onStopTrackingTouch(bar: SeekBar?) {}
