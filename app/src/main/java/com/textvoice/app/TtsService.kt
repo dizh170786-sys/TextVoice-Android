@@ -115,7 +115,8 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
         startForeground(NOTIFICATION_ID, buildNotification("Подготовка озвучивания…"))
         updatePlaybackState()
         if (!paused && lines.isNotEmpty()) acquireReadingWakeLock() else releaseReadingWakeLock()
-        if (ready && !paused && lines.isNotEmpty()) speakLine()
+        if (ready && !paused && lines.isNotEmpty() &&
+            (intent == null || intent.action == ACTION_START)) speakLine()
         return START_STICKY
     }
 
