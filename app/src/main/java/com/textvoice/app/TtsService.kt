@@ -247,7 +247,7 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
         if (languageResult == TextToSpeech.LANG_MISSING_DATA || languageResult == TextToSpeech.LANG_NOT_SUPPORTED) {
             paused = true; saveState(); updateNotification("Не установлен голос: $languageTag")
         } else {
-            updateNotification("Страница ${pageIndex + 1} • строка ${lineIndex + 1}/${lines.size}")
+            updateNotification("Глава ${pageIndex + 1} • предложение ${lineIndex + 1}/${lines.size}")
             updatePlaybackState()
             engine?.speak(lines[lineIndex], TextToSpeech.QUEUE_FLUSH, null, "tv_line_" + lineIndex)
         }
