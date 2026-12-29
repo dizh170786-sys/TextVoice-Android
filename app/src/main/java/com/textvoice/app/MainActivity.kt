@@ -40,51 +40,77 @@ class MainActivity : Activity() {
     private fun buildScreen() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(14, 12, 14, 10)
+            setPadding(10, 6, 10, 6)
             setBackgroundColor(0xFFF2F5F7.toInt())
         }
         root.addView(TextView(this).apply {
-            text = "TextVoice"; textSize = 27f; gravity = Gravity.CENTER
-            setTextColor(0xFF102A43.toInt()); setPadding(0, 4, 0, 2)
-        }, LinearLayout.LayoutParams(-1, -2))
-        root.addView(TextView(this).apply {
-            text = "Библиотека глав ранобэ"; textSize = 14f
-            gravity = Gravity.CENTER; setTextColor(0xFF52606D.toInt()); setPadding(0, 0, 0, 5)
-        })
-        root.addView(button("Настройка TextVoice") { startSetupWizard() }, LinearLayout.LayoutParams(-1, -2))
+            text = "TextVoice"; textSize = 22f; gravity = Gravity.CENTER
+            setTextColor(0xFF102A43.toInt())
+        }, LinearLayout.LayoutParams(-1, 30))
         editor = EditText(this).apply {
-            hint = "Выделенный текст главы появится здесь"
-            gravity = Gravity.TOP or Gravity.START; minLines = 3; maxLines = 5; setTextSize(14f)
-            setPadding(10, 8, 10, 8); setBackgroundColor(0xFFFFFFFF.toInt())
+            hint = "Текст главы. Выдели текст в браузере и отправь в TextVoice или вставь сюда."
+            gravity = Gravity.TOP or Gravity.START
+            textSize = 15f
+            setPadding(12, 10, 12, 10)
+            setBackgroundColor(0xFFFFFFFF.toInt())
+            setSingleLine(false)
         }
-        root.addView(editor, LinearLayout.LayoutParams(-1, -2))
-        root.addView(button("Сохранить как новую главу") { saveEditorPage() }, LinearLayout.LayoutParams(-1, -2))
-        root.addView(caption("Сохранённые главы — нажми на главу, чтобы выбрать её"))
-        val scroll = ScrollView(this)
+        root.addView(editor, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(caption("Главы (нажми, чтобы загрузить текст)"))
+        val chapterScroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = true
+            setBackgroundColor(0xFFE4EBF0.toInt())
+        }
         pagesBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        scroll.addView(pagesBox)
-        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        root.addView(caption("Язык озвучивания"))
+        chapterScroll.addView(pagesBox)
+        root.addView(chapterScroll, LinearLayout.LayoutParams(-1, 62))
+        val bottom = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 3, 0, 0)
+        }
+        val languageRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
         language = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
                 listOf("Русский", "Українська", "English"))
         }
-        root.addView(language)
-        speedLabel = caption("Скорость: 1.0×")
-        root.addView(speedLabel)
+        languageRow.addView(language, LinearLayout.LayoutParams(0, 36, 1f))
+        speedLabel = TextView(this).apply {
+            text = "1.0×"; textSize = 12f; gravity = Gravity.CENTER
+            setTextColor(0xFF243B53.toInt())
+        }
+        languageRow.addView(speedLabel, LinearLayout.LayoutParams(42, 36))
+        bottom.addView(languageRow)
         speed = SeekBar(this).apply {
             max = 20; progress = 5
+            setPadding(4, 0, 4, 0)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
-                    speedLabel.text = "Скорость: %.1f×".format(0.5f + value * 0.1f)
+                    speedLabel.text = "%.1f×".format(0.5f + value * 0.1f)
                 }
                 override fun onStartTrackingTouch(bar: SeekBar?) {}
                 override fun onStopTrackingTouch(bar: SeekBar?) {}
             })
         }
-        root.addView(speed)
-        root.addView(button("Читать выбранную главу") { launchReader() }, LinearLayout.LayoutParams(-1, -2))
-        root.addView(button("Продолжить с места остановки") { continueReading() }, LinearLayout.LayoutParams(-1, -2))
+        bottom.addView(speed, LinearLayout.LayoutParams(-1, 30))
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        actions.addView(smallButton("Сохранить") { saveEditorPage() }, LinearLayout.LayoutParams(0, 38, 1f))
+        actions.addView(smallButton("С начала") { launchReader() }, LinearLayout.LayoutParams(0, 38, 1f))
+        actions.addView(smallButton("Продолжить") { continueReading() }, LinearLayout.LayoutParams(0, 38, 1f))
+        bottom.addView(actions)
+        val tools = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        tools.addView(smallButton("Настройка") { startSetupWizard() }, LinearLayout.LayoutParams(0, 32, 1f))
+        tools.addView(smallButton("Очистить текст") { editor.setText("") }, LinearLayout.LayoutParams(0, 32, 1f))
+        bottom.addView(tools)
+        root.addView(bottom, LinearLayout.LayoutParams(-1, -2))
         setContentView(root)
     }
 
@@ -184,6 +210,13 @@ class MainActivity : Activity() {
         text = value; textSize = 12f; setOnClickListener { action() }
     }
 
+    private fun smallButton(value: String, action: () -> Unit) = Button(this).apply {
+        text = value; textSize = 10f
+        minHeight = 0; minimumHeight = 0; minWidth = 0; minimumWidth = 0
+        setPadding(3, 0, 3, 0)
+        setOnClickListener { action() }
+    }
+
     private fun pages(): JSONArray = try { JSONArray(prefs.getString("pages", "[]")) } catch (_: Exception) { JSONArray() }
 
     private fun savePage(value: String) {
@@ -218,19 +251,29 @@ class MainActivity : Activity() {
         }
         selectedPage = selectedPage.coerceIn(0, arr.length() - 1)
         for (i in 0 until arr.length()) {
-            val text = arr.optJSONObject(i)?.optString("text").orEmpty()
-            val preview = text.replace(Regex("\\s+"), " ").take(95)
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            row.addView(button((if (i == selectedPage) "▶ " else "") + "Глава №${i + 1}\n" + preview) {
-                selectedPage = i; editor.setText(text); refreshPages()
-            }, LinearLayout.LayoutParams(0, -2, 1f))
-            row.addView(button("Удалить") {
-                val updated = JSONArray()
-                for (j in 0 until arr.length()) if (j != i) updated.put(arr.get(j))
-                prefs.edit().putString("pages", updated.toString()).apply()
-                selectedPage = (selectedPage - if (i < selectedPage) 1 else 0).coerceIn(0, (updated.length() - 1).coerceAtLeast(0))
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            row.addView(smallButton((if (i == selectedPage) "▶ " else "") + "Глава ${i + 1}") {
+                selectedPage = i
+                editor.setText(arr.optJSONObject(i)?.optString("text").orEmpty())
+                editor.setSelection(editor.text.length)
                 refreshPages()
-            })
+            }, LinearLayout.LayoutParams(0, 38, 1f))
+            row.addView(smallButton("×") {
+                AlertDialog.Builder(this)
+                    .setMessage("Удалить главу №${i + 1}?")
+                    .setNegativeButton("Отмена", null)
+                    .setPositiveButton("Удалить") { _, _ ->
+                        val updated = JSONArray()
+                        for (j in 0 until arr.length()) if (j != i) updated.put(arr.get(j))
+                        prefs.edit().putString("pages", updated.toString()).apply()
+                        selectedPage = (selectedPage - if (i < selectedPage) 1 else 0)
+                            .coerceIn(0, (updated.length() - 1).coerceAtLeast(0))
+                        refreshPages()
+                    }.show()
+            }, LinearLayout.LayoutParams(42, 38))
             pagesBox.addView(row)
         }
     }
@@ -245,15 +288,16 @@ class MainActivity : Activity() {
         val arr = pages()
         if (arr.length() == 0) { Toast.makeText(this, "Библиотека пока пуста", Toast.LENGTH_SHORT).show(); return }
         val index = prefs.getInt("lastPage", selectedPage).coerceIn(0, arr.length() - 1)
-        startReading(arr, index)
+        startReading(arr, index, true)
     }
 
-    private fun startReading(arr: JSONArray, index: Int) {
+    private fun startReading(arr: JSONArray, index: Int, resume: Boolean = false) {
         val tags = listOf("ru-RU", "uk-UA", "en-US")
         val service = Intent(this, TtsService::class.java).apply {
             action = TtsService.ACTION_START
             putExtra(TtsService.EXTRA_PAGES, arr.toString())
             putExtra(TtsService.EXTRA_PAGE_INDEX, index)
+            putExtra(TtsService.EXTRA_RESUME, resume)
             putExtra(TtsService.EXTRA_SPEED, 0.5f + speed.progress * 0.1f)
             putExtra(TtsService.EXTRA_LANG, tags[language.selectedItemPosition.coerceIn(0, 2)])
         }
