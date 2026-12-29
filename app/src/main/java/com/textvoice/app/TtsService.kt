@@ -23,6 +23,7 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
         const val ACTION_PREV = "textvoice.PREV"
         const val ACTION_SLOWER = "textvoice.SLOWER"
         const val ACTION_FASTER = "textvoice.FASTER"
+        const val ACTION_SET_SPEED = "textvoice.SET_SPEED"
         const val EXTRA_PAGES = "pages_json"
         const val EXTRA_PAGE_INDEX = "page_index"
         const val EXTRA_RESUME = "resume_position"
@@ -37,6 +38,8 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
     private var ready = false
     private var pages = JSONArray()
     private var lines: List<String> = emptyList()
+    private var sentenceStarts: List<Int> = emptyList()
+    private var sentenceEnds: List<Int> = emptyList()
     private var pageIndex = 0
     private var lineIndex = 0
     private var speechRate = 1f
@@ -105,6 +108,8 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
             speechRate = intent.getFloatExtra(EXTRA_SPEED, 1f).coerceIn(0.5f, 2.5f)
             languageTag = intent.getStringExtra(EXTRA_LANG) ?: "ru-RU"
             paused = false; acquireReadingWakeLock(); saveState()
+        } else if (intent?.action == ACTION_SET_SPEED) {
+            setSpeed(intent.getFloatExtra(EXTRA_SPEED, speechRate))
         } else if (intent != null) handleAction(intent.action)
 
         startForeground(NOTIFICATION_ID, buildNotification("Подготовка озвучивания…"))
@@ -116,7 +121,16 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
 
     private fun loadCurrentPage() {
         val value = pages.optJSONObject(pageIndex)?.optString("text").orEmpty()
-        lines = value.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        val matches = Regex("[^.!?…\\\\n]+[.!?…]*").findAll(value).toList()
+        val segments = matches.mapNotNull { match ->
+            val raw = match.value
+            val leading = raw.indexOfFirst { !it.isWhitespace() }.let { if (it < 0) raw.length else it }
+            val text = raw.trim()
+            if (text.isEmpty()) null else Triple(text, match.range.first + leading, match.range.first + leading + text.length)
+        }
+        lines = segments.map { it.first }
+        sentenceStarts = segments.map { it.second }
+        sentenceEnds = segments.map { it.third }
         lineIndex = lineIndex.coerceIn(0, (lines.size - 1).coerceAtLeast(0))
     }
 
@@ -152,6 +166,17 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
         } else {
             updateNotification()
         }
+    }
+
+    private fun setSpeed(value: Float) {
+        val updated = (value.coerceIn(0.5f, 2.5f) * 10f).toInt() / 10f
+        if (updated == speechRate) return
+        speechRate = updated
+        saveState()
+        if (!paused && ready) {
+            engine?.stop()
+            speakLine()
+        } else updateNotification()
     }
 
     private fun switchPage(delta: Int) {
@@ -230,7 +255,10 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
     private fun saveState() {
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
             .putString("pages", pages.toString()).putInt("page", pageIndex).putInt("line", lineIndex)
-            .putFloat("speed", speechRate).putString("language", languageTag).putString("voice_name", currentVoiceName).putBoolean("paused", paused).apply()
+            .putFloat("speed", speechRate).putString("language", languageTag).putString("voice_name", currentVoiceName)
+            .putInt("current_sentence_start", sentenceStarts.getOrNull(lineIndex) ?: -1)
+            .putInt("current_sentence_end", sentenceEnds.getOrNull(lineIndex) ?: -1)
+            .putBoolean("paused", paused).apply()
         getSharedPreferences("novel_library", MODE_PRIVATE).edit().putInt("lastPage", pageIndex).apply()
     }
 
