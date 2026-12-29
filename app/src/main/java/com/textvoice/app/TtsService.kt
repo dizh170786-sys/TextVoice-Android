@@ -121,7 +121,7 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
 
     private fun loadCurrentPage() {
         val value = pages.optJSONObject(pageIndex)?.optString("text").orEmpty()
-        val matches = Regex("[^.!?…\\\\n]+[.!?…]*").findAll(value).toList()
+        val matches = Regex("[^.!?…\\n]+[.!?…]*").findAll(value).toList()
         val segments = matches.mapNotNull { match ->
             val raw = match.value
             val leading = raw.indexOfFirst { !it.isWhitespace() }.let { if (it < 0) raw.length else it }
