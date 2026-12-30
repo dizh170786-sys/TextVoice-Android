@@ -106,7 +106,11 @@ class MainActivity : Activity() {
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         header.addView(smallButton("▤") { showLibraryDialog() }, LinearLayout.LayoutParams(44, 38))
         header.addView(TextView(this).apply {
-            text = "TextVoice"; textSize = 20f; gravity = Gravity.CENTER
+            text = "TextVoice"; textSize = 18f; gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            includeFontPadding = false
+            setPadding(2, 0, 2, 0)
             setTextColor(0xFF102A43.toInt())
         }, LinearLayout.LayoutParams(0, 38, 1f))
         header.addView(smallButton("⚙") { showSettingsMenu() }, LinearLayout.LayoutParams(44, 38))
@@ -153,9 +157,13 @@ class MainActivity : Activity() {
                 override fun onStopTrackingTouch(bar: SeekBar?) {}
             })
         }
-        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, 4, 0, 0) }
+        val controls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, 4, 0, 0)
+        }
         fun control(label: String, action: () -> Unit) {
-            controls.addView(smallButton(label, action), LinearLayout.LayoutParams(0, 44, 1f))
+            controls.addView(smallButton(label, action), LinearLayout.LayoutParams(0, 46, 1.1f))
         }
         control("⏮") { dispatchReaderAction(TtsService.ACTION_PREV_SENTENCE) }
         control("▶ / Ⅱ") {
@@ -167,9 +175,17 @@ class MainActivity : Activity() {
         }
         control("↻") { continueReading() }
         control("⏭") { dispatchReaderAction(TtsService.ACTION_NEXT_SENTENCE) }
-        control("−") { dispatchReaderAction(TtsService.ACTION_SLOWER) }
-        control("+") { dispatchReaderAction(TtsService.ACTION_FASTER) }
-        root.addView(controls, LinearLayout.LayoutParams(-1, 46))
+        val speedControls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        speedControls.addView(smallButton("−") { dispatchReaderAction(TtsService.ACTION_SLOWER) },
+            LinearLayout.LayoutParams(0, 46, 1f))
+        speedControls.addView(speedLabel, LinearLayout.LayoutParams(0, 46, 1.15f))
+        speedControls.addView(smallButton("+") { dispatchReaderAction(TtsService.ACTION_FASTER) },
+            LinearLayout.LayoutParams(0, 46, 1f))
+        controls.addView(speedControls, LinearLayout.LayoutParams(0, 46, 1.6f))
+        root.addView(controls, LinearLayout.LayoutParams(-1, 50))
         setContentView(root)
     }
 
@@ -289,24 +305,41 @@ class MainActivity : Activity() {
     private fun showLibraryDialogDismiss() { libraryDialog?.dismiss(); libraryDialog = null }
 
     private fun showSettingsMenu() {
-        val options = arrayOf("Скорость чтения", "Первичная настройка TextVoice",
-            "Как добавлять главы из браузера", "Разрешения для фонового чтения",
-            "Сменить голос озвучивания", "Очистить поле текста")
-        AlertDialog.Builder(this).setTitle("Настройки").setItems(options) { _, which ->
-            when (which) {
-                0 -> AlertDialog.Builder(this).setTitle("Скорость чтения")
-                    .setView(speed.apply { setPadding(8, 8, 8, 8) })
-                    .setPositiveButton("Готово", null).show()
-                1 -> startSetupWizard()
-                2 -> showImportHelp()
-                3 -> showBackgroundHelp()
-                4 -> dispatchReaderAction(TtsService.ACTION_NEXT_VOICE)
-                5 -> AlertDialog.Builder(this)
-                    .setMessage("Очистить текст в редакторе? Сохранённые главы в библиотеке не будут удалены.")
-                    .setNegativeButton("Отмена", null)
-                    .setPositiveButton("Очистить") { _, _ -> editor.setText("") }.show()
-            }
-        }.setNegativeButton("Закрыть", null).show()
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(12, 4, 12, 4)
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Настройки")
+            .setView(content)
+            .setNegativeButton("Закрыть", null)
+            .create()
+
+        fun option(label: String, keepOpen: Boolean = false, action: () -> Unit) {
+            content.addView(smallButton(label) {
+                if (!keepOpen) dialog.dismiss()
+                action()
+            }, LinearLayout.LayoutParams(-1, 44))
+        }
+        option("Скорость чтения") {
+            AlertDialog.Builder(this).setTitle("Скорость чтения")
+                .setView(speed.apply { setPadding(8, 8, 8, 8) })
+                .setPositiveButton("Готово", null).show()
+        }
+        option("Первичная настройка TextVoice") { startSetupWizard() }
+        option("Как добавлять главы из браузера") { showImportHelp() }
+        option("Разрешения для фонового чтения") { showBackgroundHelp() }
+        option("Сменить голос озвучивания", keepOpen = true) {
+            dispatchReaderAction(TtsService.ACTION_NEXT_VOICE)
+            Toast.makeText(this, "Запрошено переключение голоса", Toast.LENGTH_SHORT).show()
+        }
+        option("Очистить поле текста") {
+            AlertDialog.Builder(this)
+                .setMessage("Очистить текст в редакторе? Сохранённые главы в библиотеке не будут удалены.")
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Очистить") { _, _ -> editor.setText("") }.show()
+        }
+        dialog.show()
     }
 
     private fun showImportHelp() {
