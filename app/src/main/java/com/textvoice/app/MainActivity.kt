@@ -52,7 +52,7 @@ class MainActivity : Activity() {
     private fun updateLiveReadingUi() {
         if (!::editor.isInitialized) return
         val state = getSharedPreferences("reader_state", MODE_PRIVATE)
-        if (state.getBoolean("paused", true)) return
+        // Keep the last sentence highlighted during pause as well as while speaking.
         val arr = pages()
         if (arr.length() == 0) return
         val page = state.getInt("page", 0).coerceIn(0, arr.length() - 1)
