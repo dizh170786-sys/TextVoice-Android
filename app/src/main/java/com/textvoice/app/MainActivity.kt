@@ -91,55 +91,27 @@ class MainActivity : Activity() {
     private fun buildScreen() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(10, 6, 10, 6)
+            setPadding(8, 6, 8, 6)
             setBackgroundColor(0xFFF2F5F7.toInt())
         }
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        header.addView(smallButton("▤") { showLibraryDialog() }, LinearLayout.LayoutParams(44, 38))
         header.addView(TextView(this).apply {
-            text = "TextVoice"; textSize = 22f; gravity = Gravity.CENTER
+            text = "TextVoice"; textSize = 20f; gravity = Gravity.CENTER
             setTextColor(0xFF102A43.toInt())
-        }, LinearLayout.LayoutParams(0, 34, 1f))
-        header.addView(smallButton("⚙") { showSettingsMenu() }, LinearLayout.LayoutParams(42, 34))
-        root.addView(header, LinearLayout.LayoutParams(-1, 34))
+        }, LinearLayout.LayoutParams(0, 38, 1f))
+        header.addView(smallButton("⚙") { showSettingsMenu() }, LinearLayout.LayoutParams(44, 38))
+        root.addView(header, LinearLayout.LayoutParams(-1, 40))
         editor = EditText(this).apply {
-            hint = "Текст главы. Выдели текст в браузере и отправь в TextVoice или вставь сюда."
+            hint = "Текст для чтения. Можно вставить текст или отправить его из браузера."
             gravity = Gravity.TOP or Gravity.START
-            textSize = 15f
-            setPadding(12, 10, 12, 10)
+            textSize = 16f
+            setPadding(14, 12, 14, 12)
             setBackgroundColor(0xFFFFFFFF.toInt())
             setSingleLine(false)
         }
         root.addView(editor, LinearLayout.LayoutParams(-1, 0, 1f))
-        root.addView(caption("Главы (нажми, чтобы загрузить текст)"))
-        val chapterScroll = ScrollView(this).apply {
-            isVerticalScrollBarEnabled = true
-            setBackgroundColor(0xFFE4EBF0.toInt())
-        }
-        pagesBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        chapterScroll.addView(pagesBox)
-        root.addView(chapterScroll, LinearLayout.LayoutParams(-1, 62))
-        val bottom = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, 3, 0, 0)
-        }
-        val languageRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        language = Spinner(this).apply {
-            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
-                listOf("Русский", "Українська", "English"))
-        }
-        languageRow.addView(language, LinearLayout.LayoutParams(0, 36, 1f))
-        speedLabel = TextView(this).apply {
-            text = "1.0×"; textSize = 12f; gravity = Gravity.CENTER
-            setTextColor(0xFF243B53.toInt())
-        }
-        languageRow.addView(speedLabel, LinearLayout.LayoutParams(42, 36))
-        bottom.addView(languageRow)
+        speedLabel = TextView(this).apply { text = "1.0×"; textSize = 12f; gravity = Gravity.CENTER; setTextColor(0xFF243B53.toInt()) }
         speed = SeekBar(this).apply {
             max = 20; progress = 5
             setPadding(4, 0, 4, 0)
@@ -148,58 +120,117 @@ class MainActivity : Activity() {
                     val rate = 0.5f + value * 0.1f
                     speedLabel.text = "%.1f×".format(rate)
                     if (fromUser) {
-                        val state = getSharedPreferences("reader_state", MODE_PRIVATE)
-                        if (!state.getBoolean("paused", true)) {
-                            val update = Intent(this@MainActivity, TtsService::class.java).apply {
-                                action = TtsService.ACTION_SET_SPEED
-                                putExtra(TtsService.EXTRA_SPEED, rate)
-                            }
-                            startService(update)
+                        val update = Intent(this@MainActivity, TtsService::class.java).apply {
+                            action = TtsService.ACTION_SET_SPEED
+                            putExtra(TtsService.EXTRA_SPEED, rate)
                         }
+                        if (Build.VERSION.SDK_INT >= 26) startForegroundService(update) else startService(update)
                     }
                 }
                 override fun onStartTrackingTouch(bar: SeekBar?) {}
                 override fun onStopTrackingTouch(bar: SeekBar?) {}
             })
         }
-        bottom.addView(speed, LinearLayout.LayoutParams(-1, 30))
-        val actions = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
+        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, 4, 0, 0) }
+        fun control(label: String, action: () -> Unit) {
+            controls.addView(smallButton(label, action), LinearLayout.LayoutParams(0, 44, 1f))
         }
-        actions.addView(smallButton("Сохранить") { saveEditorPage() }, LinearLayout.LayoutParams(0, 38, 1f))
-        actions.addView(smallButton("С начала") { launchReader() }, LinearLayout.LayoutParams(0, 38, 1f))
-        actions.addView(smallButton("Продолжить") { continueReading() }, LinearLayout.LayoutParams(0, 38, 1f))
-        bottom.addView(actions)
-        root.addView(bottom, LinearLayout.LayoutParams(-1, -2))
+        control("⏮") { dispatchReaderAction(TtsService.ACTION_PREV_SENTENCE) }
+        control("▶ / Ⅱ") {
+            val isPaused = getSharedPreferences("reader_state", MODE_PRIVATE).getBoolean("paused", true)
+            dispatchReaderAction(if (isPaused) TtsService.ACTION_PLAY else TtsService.ACTION_PAUSE)
+        }
+        control("↻") { continueReading() }
+        control("⏭") { dispatchReaderAction(TtsService.ACTION_NEXT_SENTENCE) }
+        control("−") { dispatchReaderAction(TtsService.ACTION_SLOWER) }
+        control("+") { dispatchReaderAction(TtsService.ACTION_FASTER) }
+        root.addView(controls, LinearLayout.LayoutParams(-1, 46))
         setContentView(root)
     }
 
-    private fun showSettingsMenu() {
-        val options = arrayOf(
-            "Первичная настройка TextVoice",
-            "Как добавлять главы из браузера",
-            "Разрешения для фонового чтения",
-            "Настройки системного голоса",
-            "Очистить поле текста"
-        )
-        AlertDialog.Builder(this)
-            .setTitle("Настройки")
-            .setItems(options) { _, which ->
-                when (which) {
-                    0 -> startSetupWizard()
-                    1 -> showImportHelp()
-                    2 -> showBackgroundHelp()
-                    3 -> openTtsSettings()
-                    4 -> AlertDialog.Builder(this)
-                        .setMessage("Очистить текст в редакторе? Сохранённые главы в библиотеке не будут удалены.")
-                        .setNegativeButton("Отмена", null)
-                        .setPositiveButton("Очистить") { _, _ -> editor.setText("") }
-                        .show()
+    private fun dispatchReaderAction(action: String) {
+        val intent = Intent(this, TtsService::class.java).setAction(action)
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+    }
+
+    private fun showLibraryDialog() {
+        val arr = pages()
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(12, 4, 12, 4) }
+        content.addView(smallButton("＋ Сохранить текст из поля") {
+            saveEditorPage()
+            showLibraryDialogDismiss()
+            showLibraryDialog()
+        }, LinearLayout.LayoutParams(-1, 42))
+        val scroll = ScrollView(this)
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val state = getSharedPreferences("reader_state", MODE_PRIVATE)
+        val currentPage = state.getInt("page", -1)
+        val lastPage = prefs.getInt("lastPage", -1)
+        if (arr.length() == 0) {
+            list.addView(caption("Библиотека пуста. Вставь текст или отправь главу из браузера."))
+        } else {
+            for (i in 0 until arr.length()) {
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                val label = buildString {
+                    append("Глава ${i + 1}")
+                    if (i == currentPage) append("  • Читается")
+                    if (i == lastPage) append("  • Остановка")
                 }
+                val choose = smallButton(label) {
+                    selectedPage = i
+                    editor.setText(arr.optJSONObject(i)?.optString("text").orEmpty())
+                    editor.setSelection(0)
+                    refreshPages()
+                    showLibraryDialogDismiss()
+                }
+                choose.setTextColor(if (i == currentPage) 0xFF087F5B.toInt() else 0xFF243B53.toInt())
+                row.addView(choose, LinearLayout.LayoutParams(0, 42, 1f))
+                row.addView(smallButton("×") {
+                    AlertDialog.Builder(this@MainActivity)
+                        .setMessage("Удалить главу №${i + 1}?")
+                        .setNegativeButton("Отмена", null)
+                        .setPositiveButton("Удалить") { _, _ ->
+                            val updated = JSONArray()
+                            for (j in 0 until arr.length()) if (j != i) updated.put(arr.get(j))
+                            prefs.edit().putString("pages", updated.toString()).apply()
+                            selectedPage = selectedPage.coerceIn(0, (updated.length() - 1).coerceAtLeast(0))
+                            refreshPages()
+                            showLibraryDialogDismiss()
+                            showLibraryDialog()
+                        }.show()
+                }, LinearLayout.LayoutParams(42, 42))
+                list.addView(row)
             }
-            .setNegativeButton("Закрыть", null)
-            .show()
+        }
+        scroll.addView(list)
+        content.addView(scroll, LinearLayout.LayoutParams(-1, 280))
+        libraryDialog = AlertDialog.Builder(this).setTitle("Библиотека").setView(content)
+            .setNegativeButton("Закрыть", null).create()
+        libraryDialog?.show()
+    }
+
+    private var libraryDialog: AlertDialog? = null
+    private fun showLibraryDialogDismiss() { libraryDialog?.dismiss(); libraryDialog = null }
+
+    private fun showSettingsMenu() {
+        val options = arrayOf("Скорость чтения", "Первичная настройка TextVoice",
+            "Как добавлять главы из браузера", "Разрешения для фонового чтения",
+            "Настройки системного голоса", "Очистить поле текста")
+        AlertDialog.Builder(this).setTitle("Настройки").setItems(options) { _, which ->
+            when (which) {
+                0 -> AlertDialog.Builder(this).setTitle("Скорость чтения")
+                    .setView(speed.apply { setPadding(8, 8, 8, 8) })
+                    .setPositiveButton("Готово", null).show()
+                1 -> startSetupWizard()
+                2 -> showImportHelp()
+                3 -> showBackgroundHelp()
+                4 -> openTtsSettings()
+                5 -> AlertDialog.Builder(this)
+                    .setMessage("Очистить текст в редакторе? Сохранённые главы в библиотеке не будут удалены.")
+                    .setNegativeButton("Отмена", null)
+                    .setPositiveButton("Очистить") { _, _ -> editor.setText("") }.show()
+            }
+        }.setNegativeButton("Закрыть", null).show()
     }
 
     private fun showImportHelp() {
@@ -262,7 +293,7 @@ class MainActivity : Activity() {
     private fun showSpeedStep() {
         AlertDialog.Builder(this)
             .setTitle("Шаг 3 из 5 — скорость")
-            .setMessage("Установи скорость ползунком на главном экране. Диапазон: 0,5×–2,5×. Во время чтения скорость также меняется кнопками в шторке.")
+            .setMessage("Скорость меняется кнопками − и + на панели чтения или точнее настраивается в разделе «Скорость чтения».")
             .setPositiveButton("Далее") { _, _ -> showImportStep() }
             .show()
     }
@@ -346,42 +377,7 @@ class MainActivity : Activity() {
 
     private fun saveEditorPage() = savePage(editor.text.toString())
 
-    private fun refreshPages() {
-        if (!::pagesBox.isInitialized) return
-        pagesBox.removeAllViews()
-        val arr = pages()
-        if (arr.length() == 0) {
-            pagesBox.addView(caption("Пока нет глав. В браузере выдели текст → меню выделения → TextVoice / «Обработать текст»."))
-            return
-        }
-        selectedPage = selectedPage.coerceIn(0, arr.length() - 1)
-        for (i in 0 until arr.length()) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            row.addView(smallButton((if (i == selectedPage) "▶ " else "") + "Глава ${i + 1}") {
-                selectedPage = i
-                editor.setText(arr.optJSONObject(i)?.optString("text").orEmpty())
-                editor.setSelection(editor.text.length)
-                refreshPages()
-            }, LinearLayout.LayoutParams(0, 38, 1f))
-            row.addView(smallButton("×") {
-                AlertDialog.Builder(this)
-                    .setMessage("Удалить главу №${i + 1}?")
-                    .setNegativeButton("Отмена", null)
-                    .setPositiveButton("Удалить") { _, _ ->
-                        val updated = JSONArray()
-                        for (j in 0 until arr.length()) if (j != i) updated.put(arr.get(j))
-                        prefs.edit().putString("pages", updated.toString()).apply()
-                        selectedPage = (selectedPage - if (i < selectedPage) 1 else 0)
-                            .coerceIn(0, (updated.length() - 1).coerceAtLeast(0))
-                        refreshPages()
-                    }.show()
-            }, LinearLayout.LayoutParams(42, 38))
-            pagesBox.addView(row)
-        }
-    }
+    private fun refreshPages() { /* Library is displayed in a compact dialog. */ }
 
     private fun launchReader() {
         val arr = pages()
