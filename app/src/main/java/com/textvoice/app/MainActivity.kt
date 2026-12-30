@@ -291,7 +291,7 @@ class MainActivity : Activity() {
     private fun showSettingsMenu() {
         val options = arrayOf("Скорость чтения", "Первичная настройка TextVoice",
             "Как добавлять главы из браузера", "Разрешения для фонового чтения",
-            "Настройки системного голоса", "Очистить поле текста")
+            "Сменить голос озвучивания", "Очистить поле текста")
         AlertDialog.Builder(this).setTitle("Настройки").setItems(options) { _, which ->
             when (which) {
                 0 -> AlertDialog.Builder(this).setTitle("Скорость чтения")
@@ -300,7 +300,7 @@ class MainActivity : Activity() {
                 1 -> startSetupWizard()
                 2 -> showImportHelp()
                 3 -> showBackgroundHelp()
-                4 -> openTtsSettings()
+                4 -> dispatchReaderAction(TtsService.ACTION_NEXT_VOICE)
                 5 -> AlertDialog.Builder(this)
                     .setMessage("Очистить текст в редакторе? Сохранённые главы в библиотеке не будут удалены.")
                     .setNegativeButton("Отмена", null)
