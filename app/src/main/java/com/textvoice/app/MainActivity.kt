@@ -20,6 +20,10 @@ class MainActivity : Activity() {
     private lateinit var language: Spinner
     private lateinit var pagesBox: LinearLayout
     private var selectedPage = 0
+    private val requestCreateBackup = 4101
+    private val requestRestoreBackup = 4102
+    private var tapDownX = 0f
+    private var tapDownY = 0f
     private val uiHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val readingUiTicker = object : Runnable {
         override fun run() {
@@ -111,6 +115,27 @@ class MainActivity : Activity() {
             setBackgroundColor(0xFFFFFFFF.toInt())
             setSingleLine(false)
         }
+        editor.setOnTouchListener { _, event ->
+            when (event.action) {
+                android.view.MotionEvent.ACTION_DOWN -> { tapDownX = event.x; tapDownY = event.y }
+                android.view.MotionEvent.ACTION_UP -> if (kotlin.math.abs(event.x - tapDownX) < 18f &&
+                    kotlin.math.abs(event.y - tapDownY) < 18f && !editor.hasSelection()) {
+                    val layout = editor.layout
+                    if (layout != null && editor.text.isNotEmpty()) {
+                        val x = (event.x + editor.scrollX - editor.totalPaddingLeft).toInt().coerceAtLeast(0)
+                        val y = (event.y + editor.scrollY - editor.totalPaddingTop).toInt().coerceAtLeast(0)
+                        val line = layout.getLineForVertical(y)
+                        val offset = layout.getOffsetForHorizontal(line, x.toFloat()).coerceIn(0, editor.text.length)
+                        val seek = Intent(this, TtsService::class.java).apply {
+                            action = TtsService.ACTION_SEEK_TO_OFFSET
+                            putExtra(TtsService.EXTRA_TEXT_OFFSET, offset)
+                        }
+                        if (Build.VERSION.SDK_INT >= 26) startForegroundService(seek) else startService(seek)
+                    }
+                }
+            }
+            false
+        }
         root.addView(editor, LinearLayout.LayoutParams(-1, 0, 1f))
         language = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
@@ -200,7 +225,11 @@ class MainActivity : Activity() {
             saveEditorPage()
             showLibraryDialogDismiss()
             showLibraryDialog()
-        }, LinearLayout.LayoutParams(-1, 42))
+        }, LinearLayout.LayoutParams(-1, 46))
+        content.addView(smallButton("⇩ Сохранить библиотеку") { createLibraryBackup() },
+            LinearLayout.LayoutParams(-1, 46))
+        content.addView(smallButton("⇧ Восстановить библиотеку") { restoreLibraryBackup() },
+            LinearLayout.LayoutParams(-1, 46))
         val scroll = ScrollView(this)
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val state = getSharedPreferences("reader_state", MODE_PRIVATE)
@@ -220,6 +249,7 @@ class MainActivity : Activity() {
                     selectedPage = i
                     editor.setText(arr.optJSONObject(i)?.optString("text").orEmpty())
                     editor.setSelection(0)
+                    startReading(arr, i, false)
                     refreshPages()
                     showLibraryDialogDismiss()
                 }
@@ -262,10 +292,45 @@ class MainActivity : Activity() {
             .setView(content)
             .setNegativeButton("Закрыть", null)
             .create()
+        content.addView(caption("Язык чтения: Русский / Українська / English"))
+        val langChoice = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                arrayOf("Русский", "Українська", "English"))
+            setSelection(language.selectedItemPosition)
+        }
+        content.addView(langChoice, LinearLayout.LayoutParams(-1, 44))
+        content.addView(caption("Скорость: настраивается ниже"))
+        val speedChoice = SeekBar(this).apply {
+            max = 20; progress = speed.progress
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                    if (fromUser) speed.progress = value
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) {}
+            })
+        }
+        content.addView(speedChoice, LinearLayout.LayoutParams(-1, 48))
+        content.addView(smallButton("Применить язык и скорость") {
+            language.setSelection(langChoice.selectedItemPosition)
+            val tags = listOf("ru-RU", "uk-UA", "en-US")
+            val update = Intent(this, TtsService::class.java).apply {
+                action = TtsService.ACTION_START
+                putExtra(TtsService.EXTRA_PAGES, pages().toString())
+                putExtra(TtsService.EXTRA_PAGE_INDEX, selectedPage)
+                putExtra(TtsService.EXTRA_RESUME, true)
+                putExtra(TtsService.EXTRA_SPEED, 0.5f + speedChoice.progress * 0.1f)
+                putExtra(TtsService.EXTRA_LANG, tags[langChoice.selectedItemPosition.coerceIn(0, 2)])
+            }
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(update) else startService(update)
+        }, LinearLayout.LayoutParams(-1, 46))
         content.addView(smallButton("Сменить голос озвучивания") {
             dispatchReaderAction(TtsService.ACTION_NEXT_VOICE)
-            Toast.makeText(this, "Запрошено переключение голоса", Toast.LENGTH_SHORT).show()
-        }, LinearLayout.LayoutParams(-1, 44))
+        }, LinearLayout.LayoutParams(-1, 46))
+        content.addView(smallButton("Инструкция по добавлению глав") { showImportHelp() }, LinearLayout.LayoutParams(-1, 46))
+        content.addView(smallButton("Настройки фоновой работы") { showBackgroundHelp() }, LinearLayout.LayoutParams(-1, 46))
+        content.addView(smallButton("Настройки системного голоса") { openTtsSettings() }, LinearLayout.LayoutParams(-1, 46))
+        content.addView(smallButton("Повторить первоначальную настройку") { startSetupWizard() }, LinearLayout.LayoutParams(-1, 46))
         dialog.show()
     }
 
@@ -387,6 +452,49 @@ class MainActivity : Activity() {
         minHeight = 0; minimumHeight = 0; minWidth = 0; minimumWidth = 0
         setPadding(3, 0, 3, 0)
         setOnClickListener { action() }
+    }
+
+    private fun createLibraryBackup() {
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE); type = "application/json"
+            putExtra(Intent.EXTRA_TITLE, "TextVoice-library-backup.json")
+        }
+        startActivityForResult(intent, requestCreateBackup)
+    }
+
+    private fun restoreLibraryBackup() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE); type = "application/json"
+        }
+        startActivityForResult(intent, requestRestoreBackup)
+    }
+
+    @Deprecated("Legacy callback")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != RESULT_OK || data?.data == null) return
+        try {
+            if (requestCode == requestCreateBackup) {
+                val obj = JSONObject().put("format", "TextVoiceLibrary").put("version", 1)
+                    .put("lastPage", prefs.getInt("lastPage", selectedPage)).put("pages", pages())
+                contentResolver.openOutputStream(data.data!!)?.use { it.write(obj.toString(2).toByteArray(Charsets.UTF_8)) }
+                    ?: throw IllegalStateException("Не удалось записать файл")
+                Toast.makeText(this, "Резервная копия сохранена", Toast.LENGTH_LONG).show()
+            } else if (requestCode == requestRestoreBackup) {
+                val raw = contentResolver.openInputStream(data.data!!)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                    ?: throw IllegalStateException("Не удалось прочитать файл")
+                val obj = JSONObject(raw)
+                require(obj.optString("format") == "TextVoiceLibrary") { "Неверный формат резервной копии" }
+                val restored = obj.getJSONArray("pages")
+                val last = obj.optInt("lastPage", 0).coerceIn(0, (restored.length() - 1).coerceAtLeast(0))
+                check(prefs.edit().putString("pages", restored.toString()).putInt("lastPage", last).commit())
+                selectedPage = last
+                editor.setText(restored.optJSONObject(last)?.optString("text").orEmpty())
+                Toast.makeText(this, "Библиотека восстановлена", Toast.LENGTH_LONG).show()
+            }
+        } catch (e: Exception) {
+            Toast.makeText(this, "Ошибка резервной копии: " + e.message, Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun pages(): JSONArray = try { JSONArray(prefs.getString("pages", "[]")) } catch (_: Exception) { JSONArray() }
