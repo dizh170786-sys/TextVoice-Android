@@ -9,10 +9,6 @@ import android.os.Bundle
 import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.view.Gravity
-import android.view.KeyEvent
-import android.webkit.WebChromeClient
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.*
 import org.json.JSONArray
 import org.json.JSONObject
@@ -22,7 +18,7 @@ class MainActivity : Activity() {
     private lateinit var speed: SeekBar
     private lateinit var speedLabel: TextView
     private lateinit var language: Spinner
-    private lateinit var chapterButton: Button
+    private lateinit var pagesBox: LinearLayout
     private var selectedPage = 0
     private val uiHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val readingUiTicker = object : Runnable {
@@ -56,9 +52,9 @@ class MainActivity : Activity() {
     private fun updateLiveReadingUi() {
         if (!::editor.isInitialized) return
         val state = getSharedPreferences("reader_state", MODE_PRIVATE)
+        // Keep the last sentence highlighted during pause as well as while speaking.
         val arr = pages()
         if (arr.length() == 0) {
-            refreshPages()
             return
         }
         val page = state.getInt("page", 0).coerceIn(0, arr.length() - 1)
@@ -70,14 +66,15 @@ class MainActivity : Activity() {
         }
         val start = state.getInt("current_sentence_start", -1)
         val end = state.getInt("current_sentence_end", -1)
-        if (start >= 0 && end > start && end <= editor.text.length &&
-            (editor.selectionStart != start || editor.selectionEnd != end)) {
-            editor.setSelection(start, end)
-            editor.post {
-                val layout = editor.layout ?: return@post
-                val line = layout.getLineForOffset(start)
-                val top = layout.getLineTop((line - 1).coerceAtLeast(0))
-                editor.scrollTo(0, top)
+        if (start >= 0 && end > start && end <= editor.text.length) {
+            if (editor.selectionStart != start || editor.selectionEnd != end) {
+                editor.setSelection(start, end)
+                editor.post {
+                    val layout = editor.layout ?: return@post
+                    val line = layout.getLineForOffset(start)
+                    val top = layout.getLineTop((line - 1).coerceAtLeast(0))
+                    editor.scrollTo(0, top)
+                }
             }
         }
         val currentSpeed = state.getFloat("speed", 1f)
@@ -101,16 +98,16 @@ class MainActivity : Activity() {
         }
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         header.addView(TextView(this).apply {
-            text = "TextVoice"; textSize = 18f; gravity = Gravity.CENTER
+            text = "TextVoice"; textSize = 15f; gravity = Gravity.CENTER
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
             includeFontPadding = false
+            setPadding(2, 0, 2, 0)
             setTextColor(0xFF102A43.toInt())
-        }, LinearLayout.LayoutParams(0, 38, 1f))
-        header.addView(smallButton("⚙") { showSettingsMenu() }, LinearLayout.LayoutParams(44, 38))
+        }, LinearLayout.LayoutParams(-1, 38))
         root.addView(header, LinearLayout.LayoutParams(-1, 40))
         editor = EditText(this).apply {
-            hint = "Текст главы. Можно создать её здесь или открыть ссылку во встроенном браузере."
+            hint = "Текст для чтения. Можно вставить текст или отправить его из браузера."
             gravity = Gravity.TOP or Gravity.START
             textSize = 16f
             setPadding(14, 12, 14, 12)
@@ -171,26 +168,27 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(0, 46, 1f))
         controls.addView(speedControls, LinearLayout.LayoutParams(0, 46, 1.6f))
         root.addView(controls, LinearLayout.LayoutParams(-1, 50))
-
         val bottomBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 3, 0, 0)
+            gravity = Gravity.CENTER
         }
-        chapterButton = smallButton("Главы ▾") { showLibraryDialog() }.apply {
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-        }
-        bottomBar.addView(chapterButton, LinearLayout.LayoutParams(0, 42, 1.5f))
-        bottomBar.addView(smallButton("＋ Глава") { createChapterDialog() },
-            LinearLayout.LayoutParams(0, 42, 1.05f))
-        bottomBar.addView(smallButton("🔗 Ссылка") { openBrowser() },
-            LinearLayout.LayoutParams(0, 42, 1.05f))
-        bottomBar.addView(smallButton("◷") { showLinkHistory() },
-            LinearLayout.LayoutParams(0, 42, 0.65f))
-        root.addView(bottomBar, LinearLayout.LayoutParams(-1, 46))
+        bottomBar.addView(smallButton("▤ Библиотека") { showLibraryDialog() },
+            LinearLayout.LayoutParams(0, 42, 1f))
+        bottomBar.addView(smallButton("⚙ Настройки") { showSettingsMenu() },
+            LinearLayout.LayoutParams(0, 42, 1f))
+        bottomBar.addView(smallButton("Chrome Beta") {
+            try {
+                val chrome = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com"))
+                    .setPackage("com.chrome.beta")
+                if (chrome.resolveActivity(packageManager) != null) startActivity(chrome)
+                else Toast.makeText(this, "Chrome Beta не установлен", Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) {
+                Toast.makeText(this, "Не удалось открыть Chrome Beta", Toast.LENGTH_SHORT).show()
+            }
+        }, LinearLayout.LayoutParams(0, 42, 1f))
+        root.addView(bottomBar, LinearLayout.LayoutParams(-1, 44))
+
         setContentView(root)
-        refreshPages()
     }
 
     private fun dispatchReaderAction(action: String) {
@@ -217,8 +215,7 @@ class MainActivity : Activity() {
             for (i in 0 until arr.length()) {
                 val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
                 val label = buildString {
-                    val title = arr.optJSONObject(i)?.optString("title").orEmpty().trim()
-                    append(if (title.isNotBlank()) "Глава ${i + 1}: $title" else "Глава ${i + 1}")
+                    append("Глава ${i + 1}")
                     if (i == currentPage) append("  • Читается")
                     if (i == lastPage) append("  • Остановка")
                 }
@@ -268,31 +265,10 @@ class MainActivity : Activity() {
             .setView(content)
             .setNegativeButton("Закрыть", null)
             .create()
-
-        fun option(label: String, keepOpen: Boolean = false, action: () -> Unit) {
-            content.addView(smallButton(label) {
-                if (!keepOpen) dialog.dismiss()
-                action()
-            }, LinearLayout.LayoutParams(-1, 44))
-        }
-        option("Скорость чтения") {
-            AlertDialog.Builder(this).setTitle("Скорость чтения")
-                .setView(speed.apply { setPadding(8, 8, 8, 8) })
-                .setPositiveButton("Готово", null).show()
-        }
-        option("Первичная настройка TextVoice") { startSetupWizard() }
-        option("Как добавлять главы из браузера") { showImportHelp() }
-        option("Разрешения для фонового чтения") { showBackgroundHelp() }
-        option("Сменить голос озвучивания", keepOpen = true) {
+        content.addView(smallButton("Сменить голос озвучивания") {
             dispatchReaderAction(TtsService.ACTION_NEXT_VOICE)
             Toast.makeText(this, "Запрошено переключение голоса", Toast.LENGTH_SHORT).show()
-        }
-        option("Очистить поле текста") {
-            AlertDialog.Builder(this)
-                .setMessage("Очистить текст в редакторе? Сохранённые главы в библиотеке не будут удалены.")
-                .setNegativeButton("Отмена", null)
-                .setPositiveButton("Очистить") { _, _ -> editor.setText("") }.show()
-        }
+        }, LinearLayout.LayoutParams(-1, 44))
         dialog.show()
     }
 
@@ -418,7 +394,7 @@ class MainActivity : Activity() {
 
     private fun pages(): JSONArray = try { JSONArray(prefs.getString("pages", "[]")) } catch (_: Exception) { JSONArray() }
 
-    private fun savePage(value: String, title: String = "") {
+    private fun savePage(value: String) {
         val text = value.trim()
         if (text.isBlank()) { Toast.makeText(this, "Пустая глава не сохранена", Toast.LENGTH_SHORT).show(); return }
         val arr = pages()
@@ -430,7 +406,7 @@ class MainActivity : Activity() {
                 refreshPages(); return
             }
         }
-        arr.put(JSONObject().put("title", title.trim()).put("text", text).put("savedAt", System.currentTimeMillis()))
+        arr.put(JSONObject().put("text", text).put("savedAt", System.currentTimeMillis()))
         prefs.edit().putString("pages", arr.toString()).putInt("lastPage", arr.length() - 1).apply()
         selectedPage = arr.length() - 1
         editor.setText("")
@@ -440,197 +416,7 @@ class MainActivity : Activity() {
 
     private fun saveEditorPage() = savePage(editor.text.toString())
 
-    private fun refreshPages() {
-        if (!::chapterButton.isInitialized) return
-        val arr = pages()
-        if (arr.length() == 0) {
-            chapterButton.text = "Главы ▾"
-            return
-        }
-        val index = selectedPage.coerceIn(0, arr.length() - 1)
-        selectedPage = index
-        val item = arr.optJSONObject(index)
-        val title = item?.optString("title").orEmpty().trim()
-        chapterButton.text = if (title.isNotBlank()) "Гл. ${index + 1}: $title ▾" else "Глава ${index + 1} ▾"
-    }
-
-    private fun createChapterDialog() {
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(16, 8, 16, 4)
-        }
-        val titleInput = EditText(this).apply {
-            hint = "Название главы"
-            setSingleLine(true)
-        }
-        val textInput = EditText(this).apply {
-            hint = "Вставь или напиши текст главы"
-            gravity = Gravity.TOP or Gravity.START
-            minLines = 8
-            setTextSize(16f)
-        }
-        content.addView(titleInput, LinearLayout.LayoutParams(-1, 48))
-        content.addView(textInput, LinearLayout.LayoutParams(-1, 0, 1f))
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("Создать главу")
-            .setView(content)
-            .setNegativeButton("Отмена", null)
-            .setPositiveButton("Сохранить", null)
-            .create()
-        dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val body = textInput.text.toString()
-                if (body.isBlank()) {
-                    textInput.error = "Введи текст главы"
-                } else {
-                    savePage(body, titleInput.text.toString())
-                    dialog.dismiss()
-                }
-            }
-        }
-        dialog.show()
-        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.92f).toInt(),
-            (resources.displayMetrics.heightPixels * 0.82f).toInt())
-    }
-
-    private fun normalizeWebAddress(raw: String): String {
-        val value = raw.trim()
-        if (value.isEmpty()) return ""
-        if (value.any { it.isWhitespace() } || !value.contains(".")) {
-            return "https://www.google.com/search?q=" + Uri.encode(value)
-        }
-        return if (value.startsWith("http://", true) || value.startsWith("https://", true))
-            value else "https://$value"
-    }
-
-    private fun recordBrowserHistory(url: String, title: String) {
-        if (!url.startsWith("http://") && !url.startsWith("https://")) return
-        val old = try { JSONArray(prefs.getString("browser_history", "[]")) } catch (_: Exception) { JSONArray() }
-        val updated = JSONArray()
-        updated.put(JSONObject().put("url", url).put("title", title).put("visitedAt", System.currentTimeMillis()))
-        for (i in 0 until old.length()) {
-            val item = old.optJSONObject(i) ?: continue
-            if (item.optString("url") != url && updated.length() < 80) updated.put(item)
-        }
-        prefs.edit().putString("browser_history", updated.toString()).apply()
-    }
-
-    private fun showLinkHistory() {
-        val history = try { JSONArray(prefs.getString("browser_history", "[]")) } catch (_: Exception) { JSONArray() }
-        if (history.length() == 0) {
-            Toast.makeText(this, "История ссылок пока пуста", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val scroll = ScrollView(this)
-        val list = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(12, 4, 12, 4)
-        }
-        for (i in 0 until history.length()) {
-            val item = history.optJSONObject(i) ?: continue
-            val url = item.optString("url")
-            val title = item.optString("title").ifBlank { url }
-            list.addView(smallButton(title + "\\n" + url) {
-                historyDialog?.dismiss()
-                openBrowser(url)
-            }, LinearLayout.LayoutParams(-1, 58))
-        }
-        scroll.addView(list)
-        historyDialog = AlertDialog.Builder(this).setTitle("История ссылок")
-            .setView(scroll).setNegativeButton("Закрыть", null).create()
-        historyDialog?.show()
-    }
-
-    private var historyDialog: AlertDialog? = null
-
-    private fun openBrowser(initialUrl: String = "https://www.google.com") {
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(8, 8, 8, 4)
-        }
-        val addressBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val address = EditText(this).apply {
-            hint = "Адрес сайта или поисковый запрос"
-            setSingleLine(true)
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or
-                android.text.InputType.TYPE_TEXT_VARIATION_URI
-            setText(initialUrl)
-        }
-        val webView = WebView(this).apply {
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.loadsImagesAutomatically = true
-            webChromeClient = WebChromeClient()
-            webViewClient = object : WebViewClient() {
-                override fun onPageFinished(view: WebView?, url: String?) {
-                    super.onPageFinished(view, url)
-                    val current = url.orEmpty()
-                    if (current.isNotBlank()) {
-                        if (!address.hasFocus()) address.setText(current)
-                        recordBrowserHistory(current, view?.title.orEmpty())
-                    }
-                }
-            }
-        }
-        val go = smallButton("Перейти") {
-            val target = normalizeWebAddress(address.text.toString())
-            if (target.isNotBlank()) webView.loadUrl(target)
-        }
-        addressBar.addView(address, LinearLayout.LayoutParams(0, 48, 1f))
-        addressBar.addView(go, LinearLayout.LayoutParams(84, 48))
-        container.addView(addressBar, LinearLayout.LayoutParams(-1, 50))
-        container.addView(webView, LinearLayout.LayoutParams(-1, 0, 1f))
-        val actions = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        actions.addView(smallButton("← Назад") {
-            if (webView.canGoBack()) webView.goBack()
-        }, LinearLayout.LayoutParams(0, 44, 0.8f))
-        actions.addView(smallButton("＋ Сохранить как главу") {
-            webView.evaluateJavascript(
-                "(function(){return JSON.stringify({title:document.title||'',text:(document.body&&document.body.innerText)||''})})()"
-            ) { result ->
-                try {
-                    val encoded = JSONArray("[$result]").optString(0)
-                    val data = JSONObject(encoded)
-                    val body = data.optString("text").trim()
-                    val title = data.optString("title").ifBlank { webView.title.orEmpty() }
-                    if (body.isBlank()) {
-                        Toast.makeText(this, "На странице не найден текст", Toast.LENGTH_SHORT).show()
-                    } else {
-                        savePage(body, title)
-                    }
-                } catch (_: Exception) {
-                    Toast.makeText(this, "Не удалось извлечь текст страницы", Toast.LENGTH_SHORT).show()
-                }
-            }
-        }, LinearLayout.LayoutParams(0, 44, 1.5f))
-        actions.addView(smallButton("Закрыть") {
-            browserDialog?.dismiss()
-        }, LinearLayout.LayoutParams(0, 44, 0.8f))
-        container.addView(actions, LinearLayout.LayoutParams(-1, 46))
-        browserDialog = AlertDialog.Builder(this).setTitle("Встроенный браузер")
-            .setView(container).create()
-        browserDialog?.setOnKeyListener { _, keyCode, event ->
-            if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP && webView.canGoBack()) {
-                webView.goBack()
-                true
-            } else false
-        }
-        browserDialog?.setOnDismissListener {
-            webView.stopLoading()
-            webView.destroy()
-        }
-        browserDialog?.show()
-        browserDialog?.window?.setLayout(-1, -1)
-        if (initialUrl.isNotBlank()) webView.loadUrl(normalizeWebAddress(initialUrl))
-    }
-
-    private var browserDialog: AlertDialog? = null
+    private fun refreshPages() { /* Library is displayed in a compact dialog. */ }
 
     private fun launchReader() {
         val arr = pages()
