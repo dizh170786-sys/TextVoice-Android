@@ -173,14 +173,14 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(0, 42, 1f))
         bottomBar.addView(smallButton("⚙ Настройки") { showSettingsMenu() },
             LinearLayout.LayoutParams(0, 42, 1f))
-        bottomBar.addView(smallButton("Chrome Beta") {
+        bottomBar.addView(smallButton("🌐 Браузер") {
             try {
-                val chrome = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com"))
-                    .setPackage("com.chrome.beta")
-                if (chrome.resolveActivity(packageManager) != null) startActivity(chrome)
-                else Toast.makeText(this, "Chrome Beta не установлен", Toast.LENGTH_SHORT).show()
+                val browse = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com")).apply {
+                    addCategory(Intent.CATEGORY_BROWSABLE)
+                }
+                startActivity(Intent.createChooser(browse, "Выберите браузер"))
             } catch (_: Exception) {
-                Toast.makeText(this, "Не удалось открыть Chrome Beta", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Не найден браузер для открытия ссылки", Toast.LENGTH_SHORT).show()
             }
         }, LinearLayout.LayoutParams(0, 42, 1f))
         root.addView(bottomBar, LinearLayout.LayoutParams(-1, 44))
