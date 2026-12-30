@@ -24,6 +24,8 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
         const val ACTION_SLOWER = "textvoice.SLOWER"
         const val ACTION_FASTER = "textvoice.FASTER"
         const val ACTION_SET_SPEED = "textvoice.SET_SPEED"
+        const val ACTION_NEXT_SENTENCE = "textvoice.NEXT_SENTENCE"
+        const val ACTION_PREV_SENTENCE = "textvoice.PREV_SENTENCE"
         const val EXTRA_PAGES = "pages_json"
         const val EXTRA_PAGE_INDEX = "page_index"
         const val EXTRA_RESUME = "resume_position"
@@ -146,6 +148,8 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
             }
             ACTION_NEXT -> switchPage(1)
             ACTION_PREV -> switchPage(-1)
+            ACTION_NEXT_SENTENCE -> switchSentence(1)
+            ACTION_PREV_SENTENCE -> switchSentence(-1)
             ACTION_SLOWER -> changeSpeed(-0.1f)
             ACTION_FASTER -> changeSpeed(0.1f)
         }
@@ -178,6 +182,19 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
             engine?.stop()
             speakLine()
         } else updateNotification()
+    }
+
+    private fun switchSentence(delta: Int) {
+        if (lines.isEmpty()) { updateNotification("Нет текста для чтения"); return }
+        val next = (lineIndex + delta).coerceIn(0, lines.lastIndex)
+        if (next == lineIndex) {
+            updateNotification(if (delta > 0) "Последнее предложение" else "Первое предложение")
+            return
+        }
+        engine?.stop()
+        lineIndex = next
+        saveState()
+        if (!paused && ready) speakLine() else updateNotification("Предложение ${lineIndex + 1}/${lines.size}")
     }
 
     private fun switchPage(delta: Int) {
