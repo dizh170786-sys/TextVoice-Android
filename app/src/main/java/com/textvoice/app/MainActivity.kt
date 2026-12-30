@@ -33,9 +33,6 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         buildScreen()
         refreshPages()
-        if (!prefs.getBoolean("setup_complete", false)) {
-            editor.postDelayed({ startSetupWizard() }, 350)
-        }
     }
 
     override fun onResume() {
