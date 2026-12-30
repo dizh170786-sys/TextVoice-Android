@@ -461,7 +461,7 @@ class MainActivity : Activity() {
         }
         val titleInput = EditText(this).apply {
             hint = "Название главы"
-            singleLine = true
+            setSingleLine(true)
         }
         val textInput = EditText(this).apply {
             hint = "Вставь или напиши текст главы"
@@ -554,7 +554,7 @@ class MainActivity : Activity() {
         }
         val address = EditText(this).apply {
             hint = "Адрес сайта или поисковый запрос"
-            singleLine = true
+            setSingleLine(true)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_VARIATION_URI
             setText(initialUrl)
