@@ -119,7 +119,7 @@ class MainActivity : Activity() {
             when (event.action) {
                 android.view.MotionEvent.ACTION_DOWN -> { tapDownX = event.x; tapDownY = event.y }
                 android.view.MotionEvent.ACTION_UP -> if (kotlin.math.abs(event.x - tapDownX) < 18f &&
-                    kotlin.math.abs(event.y - tapDownY) < 18f && !editor.hasSelection()) {
+                    kotlin.math.abs(event.y - tapDownY) < 18f) {
                     val layout = editor.layout
                     if (layout != null && editor.text.isNotEmpty()) {
                         val x = (event.x + editor.scrollX - editor.totalPaddingLeft).toInt().coerceAtLeast(0)
@@ -315,14 +315,15 @@ class MainActivity : Activity() {
             language.setSelection(langChoice.selectedItemPosition)
             val tags = listOf("ru-RU", "uk-UA", "en-US")
             val update = Intent(this, TtsService::class.java).apply {
-                action = TtsService.ACTION_START
-                putExtra(TtsService.EXTRA_PAGES, pages().toString())
-                putExtra(TtsService.EXTRA_PAGE_INDEX, selectedPage)
-                putExtra(TtsService.EXTRA_RESUME, true)
-                putExtra(TtsService.EXTRA_SPEED, 0.5f + speedChoice.progress * 0.1f)
+                action = TtsService.ACTION_SET_LANGUAGE
                 putExtra(TtsService.EXTRA_LANG, tags[langChoice.selectedItemPosition.coerceIn(0, 2)])
             }
+            val speedUpdate = Intent(this, TtsService::class.java).apply {
+                action = TtsService.ACTION_SET_SPEED
+                putExtra(TtsService.EXTRA_SPEED, 0.5f + speedChoice.progress * 0.1f)
+            }
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(update) else startService(update)
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(speedUpdate) else startService(speedUpdate)
         }, LinearLayout.LayoutParams(-1, 46))
         content.addView(smallButton("Сменить голос озвучивания") {
             dispatchReaderAction(TtsService.ACTION_NEXT_VOICE)
@@ -448,9 +449,9 @@ class MainActivity : Activity() {
     }
 
     private fun smallButton(value: String, action: () -> Unit) = Button(this).apply {
-        text = value; textSize = 10f
+        text = value; textSize = 12f
         minHeight = 0; minimumHeight = 0; minWidth = 0; minimumWidth = 0
-        setPadding(3, 0, 3, 0)
+        setPadding(8, 0, 8, 0)
         setOnClickListener { action() }
     }
 
