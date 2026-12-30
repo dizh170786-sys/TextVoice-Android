@@ -137,8 +137,11 @@ class MainActivity : Activity() {
         }
         control("⏮") { dispatchReaderAction(TtsService.ACTION_PREV_SENTENCE) }
         control("▶ / Ⅱ") {
-            val isPaused = getSharedPreferences("reader_state", MODE_PRIVATE).getBoolean("paused", true)
-            dispatchReaderAction(if (isPaused) TtsService.ACTION_PLAY else TtsService.ACTION_PAUSE)
+            val state = getSharedPreferences("reader_state", MODE_PRIVATE)
+            val isPaused = state.getBoolean("paused", true)
+            val savedPages = try { JSONArray(state.getString("pages", "[]")) } catch (_: Exception) { JSONArray() }
+            if (isPaused && savedPages.length() == 0) launchReader()
+            else dispatchReaderAction(if (isPaused) TtsService.ACTION_PLAY else TtsService.ACTION_PAUSE)
         }
         control("↻") { continueReading() }
         control("⏭") { dispatchReaderAction(TtsService.ACTION_NEXT_SENTENCE) }
