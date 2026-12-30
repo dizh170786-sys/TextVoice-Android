@@ -26,6 +26,7 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
         const val ACTION_SET_SPEED = "textvoice.SET_SPEED"
         const val ACTION_NEXT_SENTENCE = "textvoice.NEXT_SENTENCE"
         const val ACTION_PREV_SENTENCE = "textvoice.PREV_SENTENCE"
+        const val ACTION_NEXT_VOICE = "textvoice.NEXT_VOICE"
         const val EXTRA_PAGES = "pages_json"
         const val EXTRA_PAGE_INDEX = "page_index"
         const val EXTRA_RESUME = "resume_position"
@@ -48,6 +49,7 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
     private var languageTag = "ru-RU"
     private var availableVoices: List<android.speech.tts.Voice> = emptyList()
     private var currentVoiceName: String? = null
+    private var pendingVoiceChange = false
     private var paused = true
     private var session: MediaSession? = null
     private var wakeLock: PowerManager.WakeLock? = null
@@ -150,6 +152,9 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
             ACTION_PREV -> switchPage(-1)
             ACTION_NEXT_SENTENCE -> switchSentence(1)
             ACTION_PREV_SENTENCE -> switchSentence(-1)
+            ACTION_NEXT_VOICE -> {
+                if (ready) selectNextVoice() else pendingVoiceChange = true
+            }
             ACTION_SLOWER -> changeSpeed(-0.1f)
             ACTION_FASTER -> changeSpeed(0.1f)
         }
@@ -223,6 +228,10 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
                 currentVoiceName = engine?.voice?.name
             }
             saveState()
+            if (pendingVoiceChange) {
+                pendingVoiceChange = false
+                selectNextVoice()
+            }
             if (!paused && lines.isNotEmpty()) { acquireReadingWakeLock(); speakLine() } else { releaseReadingWakeLock(); updateNotification() }
         } else updateNotification("Не удалось запустить системный TTS")
     }
