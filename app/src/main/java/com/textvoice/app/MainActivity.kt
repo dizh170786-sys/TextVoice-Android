@@ -59,7 +59,10 @@ class MainActivity : Activity() {
         val state = getSharedPreferences("reader_state", MODE_PRIVATE)
         // Keep the last sentence highlighted during pause as well as while speaking.
         val arr = pages()
-        if (arr.length() == 0) return
+        if (arr.length() == 0) {
+            refreshSentencePreview(-1, -1)
+            return
+        }
         val page = state.getInt("page", 0).coerceIn(0, arr.length() - 1)
         if (page != selectedPage || editor.text.toString() != arr.optJSONObject(page)?.optString("text").orEmpty()) {
             selectedPage = page
