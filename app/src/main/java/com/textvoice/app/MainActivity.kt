@@ -10,6 +10,10 @@ import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.view.Gravity
 import android.widget.*
+import android.text.SpannableString
+import android.text.style.BackgroundColorSpan
+import java.text.BreakIterator
+import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -18,6 +22,7 @@ class MainActivity : Activity() {
     private lateinit var speed: SeekBar
     private lateinit var speedLabel: TextView
     private lateinit var language: Spinner
+    private lateinit var sentencePreview: TextView
     private lateinit var pagesBox: LinearLayout
     private var selectedPage = 0
     private val uiHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -64,6 +69,7 @@ class MainActivity : Activity() {
         }
         val start = state.getInt("current_sentence_start", -1)
         val end = state.getInt("current_sentence_end", -1)
+        refreshSentencePreview(start, end)
         if (start >= 0 && end > start && end <= editor.text.length) {
             if (editor.selectionStart != start || editor.selectionEnd != end) {
                 editor.setSelection(start, end)
@@ -110,7 +116,20 @@ class MainActivity : Activity() {
             setBackgroundColor(0xFFFFFFFF.toInt())
             setSingleLine(false)
         }
-        root.addView(editor, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(editor, LinearLayout.LayoutParams(-1, 0, 5.8f))
+        sentencePreview = TextView(this).apply {
+            text = "Предыдущее предложение\\nТекущее предложение\\nСледующее предложение"
+            textSize = 15f
+            setTextColor(0xFF243B53.toInt())
+            setPadding(14, 10, 14, 10)
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(0xFFE5EBF0.toInt())
+        }
+        root.addView(sentencePreview, LinearLayout.LayoutParams(-1, 0, 4.2f))
+        language = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                arrayOf("Русский", "Українська", "English"))
+        }
         speedLabel = TextView(this).apply { text = "1.0×"; textSize = 12f; gravity = Gravity.CENTER; setTextColor(0xFF243B53.toInt()) }
         speed = SeekBar(this).apply {
             max = 20; progress = 5
@@ -149,6 +168,57 @@ class MainActivity : Activity() {
         control("+") { dispatchReaderAction(TtsService.ACTION_FASTER) }
         root.addView(controls, LinearLayout.LayoutParams(-1, 46))
         setContentView(root)
+    }
+
+    private fun refreshSentencePreview(currentStart: Int, currentEnd: Int) {
+        if (!::sentencePreview.isInitialized || !::editor.isInitialized) return
+        val source = editor.text.toString()
+        if (source.isBlank()) {
+            sentencePreview.text = "Здесь будут три предложения: предыдущее, текущее и следующее."
+            return
+        }
+        val iterator = BreakIterator.getSentenceInstance(Locale.getDefault())
+        iterator.setText(source)
+        val ranges = mutableListOf<Pair<Int, Int>>()
+        var from = iterator.first()
+        var to = iterator.next()
+        while (to != BreakIterator.DONE) {
+            var a = from
+            var b = to
+            while (a < b && source[a].isWhitespace()) a++
+            while (b > a && source[b - 1].isWhitespace()) b--
+            if (b > a) ranges.add(a to b)
+            from = to
+            to = iterator.next()
+        }
+        if (ranges.isEmpty()) {
+            sentencePreview.text = source
+            return
+        }
+        val active = ranges.indexOfFirst { (a, b) ->
+            val marker = if (currentStart >= 0) currentStart else editor.selectionStart
+            marker in a until b || (currentEnd > a && currentEnd <= b)
+        }.let { if (it >= 0) it else 0 }
+        val first = (active - 1).coerceAtLeast(0)
+        val last = (active + 1).coerceAtMost(ranges.lastIndex)
+        val shown = ranges.subList(first, last + 1)
+        val rendered = shown.mapIndexed { index, pair ->
+            val prefix = when {
+                pair.first == ranges[active].first -> "▶ "
+                else -> "   "
+            }
+            prefix + source.substring(pair.first, pair.second)
+        }.joinToString("\\n")
+        val styled = SpannableString(rendered)
+        var offset = 0
+        shown.forEachIndexed { index, pair ->
+            val line = (if (pair.first == ranges[active].first) "▶ " else "   ") + source.substring(pair.first, pair.second)
+            if (pair.first == ranges[active].first) {
+                styled.setSpan(BackgroundColorSpan(0xFFFFE08A.toInt()), offset, offset + line.length, 0)
+            }
+            offset += line.length + if (index < shown.lastIndex) 1 else 0
+        }
+        sentencePreview.text = styled
     }
 
     private fun dispatchReaderAction(action: String) {
