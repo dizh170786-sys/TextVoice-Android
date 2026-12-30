@@ -27,6 +27,9 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
         const val ACTION_NEXT_SENTENCE = "textvoice.NEXT_SENTENCE"
         const val ACTION_PREV_SENTENCE = "textvoice.PREV_SENTENCE"
         const val ACTION_NEXT_VOICE = "textvoice.NEXT_VOICE"
+        const val ACTION_SEEK_TO_OFFSET = "textvoice.SEEK_TO_OFFSET"
+        const val ACTION_SET_LANGUAGE = "textvoice.SET_LANGUAGE"
+        const val EXTRA_TEXT_OFFSET = "text_offset"
         const val EXTRA_PAGES = "pages_json"
         const val EXTRA_PAGE_INDEX = "page_index"
         const val EXTRA_RESUME = "resume_position"
@@ -114,6 +117,16 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
             paused = false; acquireReadingWakeLock(); saveState()
         } else if (intent?.action == ACTION_SET_SPEED) {
             setSpeed(intent.getFloatExtra(EXTRA_SPEED, speechRate))
+        } else if (intent?.action == ACTION_SEEK_TO_OFFSET) {
+            seekToOffset(intent.getIntExtra(EXTRA_TEXT_OFFSET, 0))
+        } else if (intent?.action == ACTION_SET_LANGUAGE) {
+            languageTag = intent.getStringExtra(EXTRA_LANG) ?: languageTag
+            if (ready) {
+                engine?.setLanguage(Locale.forLanguageTag(languageTag))
+                currentVoiceName = engine?.voice?.name
+                saveState()
+                if (!paused) { engine?.stop(); speakLine() }
+            }
         } else if (intent != null) handleAction(intent.action)
 
         startForeground(NOTIFICATION_ID, buildNotification("Подготовка озвучивания…"))
@@ -187,6 +200,20 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
             engine?.stop()
             speakLine()
         } else updateNotification()
+    }
+
+    private fun seekToOffset(offset: Int) {
+        if (lines.isEmpty()) { updateNotification("Нет текста для чтения"); return }
+        val found = sentenceStarts.indices.firstOrNull { index ->
+            offset >= sentenceStarts[index] && offset <= sentenceEnds[index]
+        }
+        val target = found ?: sentenceStarts.indexOfLast { it <= offset }.coerceAtLeast(0)
+        engine?.stop()
+        lineIndex = target.coerceIn(0, lines.lastIndex)
+        paused = false
+        acquireReadingWakeLock()
+        saveState()
+        if (ready) speakLine()
     }
 
     private fun switchSentence(delta: Int) {
