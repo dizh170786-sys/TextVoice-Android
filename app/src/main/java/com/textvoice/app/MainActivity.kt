@@ -217,7 +217,8 @@ class MainActivity : Activity() {
             for (i in 0 until arr.length()) {
                 val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
                 val label = buildString {
-                    append("Глава ${i + 1}")
+                    val title = arr.optJSONObject(i)?.optString("title").orEmpty().trim()
+                    append(if (title.isNotBlank()) "Глава ${i + 1}: $title" else "Глава ${i + 1}")
                     if (i == currentPage) append("  • Читается")
                     if (i == lastPage) append("  • Остановка")
                 }
@@ -434,7 +435,6 @@ class MainActivity : Activity() {
         selectedPage = arr.length() - 1
         editor.setText("")
         refreshPages()
-        refreshPages()
         Toast.makeText(this, "Сохранена глава №${selectedPage + 1}", Toast.LENGTH_SHORT).show()
     }
 
@@ -447,8 +447,7 @@ class MainActivity : Activity() {
             chapterButton.text = "Главы ▾"
             return
         }
-        val statePage = getSharedPreferences("reader_state", MODE_PRIVATE).getInt("page", -1)
-        val index = if (statePage in 0 until arr.length()) statePage else selectedPage.coerceIn(0, arr.length() - 1)
+        val index = selectedPage.coerceIn(0, arr.length() - 1)
         selectedPage = index
         val item = arr.optJSONObject(index)
         val title = item?.optString("title").orEmpty().trim()
@@ -544,7 +543,7 @@ class MainActivity : Activity() {
 
     private var historyDialog: AlertDialog? = null
 
-    private fun openBrowser(initialUrl: String = "") {
+    private fun openBrowser(initialUrl: String = "https://www.google.com") {
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(8, 8, 8, 4)
